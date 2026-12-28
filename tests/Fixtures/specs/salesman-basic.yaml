@@ -1,0 +1,33 @@
+# The brief example without workflow / provisioning / notifications (needs support ^1.3 for the lifecycle only).
+version: 1
+module: DataSales            # permission Module segment (StudlyCase)
+resource: SalesmanBasics          # permission Resource segment (plural StudlyCase)
+model: SalesmanBasic
+table: salesman_basics
+label: { singular: Salesman, plural: Salesman }
+tenant: true                 # tenant_id string(64) NOT NULL default '' + TenantResolver scoping
+number: { field: code, format: 'SLB/{YEAR}/{SEQ:5}' }       # Sequence, assigned on create (or on: approved)
+fields:
+  - { name: nik, type: string, length: 16, rules: [required, 'digits:16'], unique: true, label: NIK, list: true, search: true }
+  - { name: name, type: string, length: 100, rules: [required], list: true, search: true, sort: true }
+  - { name: phone, type: phone, rules: [required], unique: true, list: true }
+  - { name: email, type: email, unique: true }
+  - { name: birth_date, type: date }
+  - { name: gender, type: enum, options: { L: Laki-laki, P: Perempuan }, filter: true }
+  - { name: company_id, type: lookup, lookup: { model: App\Models\Company, label: name }, rules: [required], filter: true }
+  - { name: branch_id, type: lookup, lookup: { model: App\Models\Branch, label: name, depends_on: company_id }, filter: true }
+  - { name: ktp_city, type: region, level: city }
+  - { name: ktp_village, type: region, level: subdistrict, within: ktp_city }
+  - { name: notes, type: text }
+attachments:
+  - { name: ktp, label: Foto KTP, required: true, mimes: [jpg, png, pdf], max_kb: 4096 }
+  - { name: selfie, label: Foto Selfie, required: true, mimes: [jpg, png], max_kb: 4096 }
+lifecycle:                   # no workflow: starts on create
+  field: status
+  initial: active
+  transitions:
+    - { action: Idle, from: [active], to: idle, reason_required: true }
+    - { action: Activate, from: [idle], to: active }
+    - { action: Resign, from: [active, idle], to: resigned, reason_required: true }
+export: [csv]
+menu: { parent: Team, label: Pendaftaran Salesman, icon: user-plus }

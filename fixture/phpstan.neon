@@ -1,0 +1,43 @@
+# PHPStan level 8 over the code esol:make-module generated in the fixture app (and the fixture lookup models).
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 8
+    tmpDir: storage/phpstan
+    paths:
+        - app/Models
+        - app/Http/Controllers
+        - app/Http/Requests
+        - app/Http/Resources
+        - app/Policies
+        - app/Providers
+        - app/Notifications
+        - app/Listeners
+        - config
+        - database/factories
+        - database/seeders
+        - routes
+        - tests/Feature/Modules
+    excludePaths:
+        analyse:
+            - app/Models/User.php
+            - app/Providers/AppServiceProvider.php
+            - app/Notifications/InvoiceIssued.php
+            - database/factories/UserFactory.php
+            - database/seeders/DatabaseSeeder.php
+            - config/app.php
+            - config/auth.php
+            - config/cache.php
+            - config/database.php
+            - config/filesystems.php
+            - config/logging.php
+            - config/mail.php
+            - config/queue.php
+            - config/services.php
+            - config/session.php
+            - config/authentication.php
+            - config/approval-flow.php
+            - config/attachments.php
+            - routes/web.php
+            - routes/console.php

@@ -1,0 +1,23 @@
+# Single-tenant master data with every scalar type, no number, no attachments, no lookups.
+version: 1
+module: Master
+resource: Products
+model: Product
+table: products
+label: { singular: Product, plural: Products }
+tenant: false
+fields:
+  - { name: sku, type: string, length: 32, rules: [required], unique: true, search: true, sort: true, list: true }
+  - { name: title, type: string, rules: [required, 'min:2'], search: true, list: true }
+  - { name: description, type: text }
+  - { name: price, type: decimal, precision: 15, scale: 2, rules: [required], sort: true, list: true }
+  - { name: stock, type: integer, rules: ['min:0'], sort: true, filter: true }
+  - { name: active, type: boolean, filter: true }
+  - { name: launched_on, type: date, sort: true, filter: true }
+  - { name: last_sync_at, type: datetime }
+  - { name: kind, type: enum, options: { goods: Goods, service: Service }, rules: [required], filter: true }
+  - { name: support_email, type: email }
+  - { name: support_phone, type: phone }
+  - { name: origin_city, type: region, level: city, filter: true }
+export: [csv]
+menu: { parent: Master Data, label: Products, icon: box, order: 10 }

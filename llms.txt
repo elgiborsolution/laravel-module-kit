@@ -1,0 +1,11 @@
+# elgibor-solution/laravel-module-kit
+
+> Dev-only Laravel package: `php artisan esol:make-module {spec} {--dry-run} {--force}` generates a module (migration with tenant-scoped unique/indexes, model, factory, FormRequests, controller using ApiResponse with paginated/filtered/sorted list and streamed CSV export, policy, PackageRoutes routes, config with permissions + menu, HasLifecycle lifecycle, notifications, feature tests incl. cross-tenant 404 and query-count guard, OpenAPI fragment) from a YAML/JSON module spec validated against `resources/module-spec.schema.json` (version 1). Namespace `ElgiborSolution\ModuleKit`.
+
+## Docs
+
+- [README](https://github.com/elgiborsolution/laravel-module-kit/blob/main/README.md): install, spec format, generated files, HTTP contract, security, testing
+- [Spec JSON Schema](https://github.com/elgiborsolution/laravel-module-kit/blob/main/resources/module-spec.schema.json)
+- [Example spec](https://github.com/elgiborsolution/laravel-module-kit/blob/main/tests/Fixtures/specs/salesman.yaml)
+- [AGENTS.md](https://github.com/elgiborsolution/laravel-module-kit/blob/main/AGENTS.md)
+- [CHANGELOG](https://github.com/elgiborsolution/laravel-module-kit/blob/main/CHANGELOG.md)
