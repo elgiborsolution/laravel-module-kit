@@ -173,7 +173,7 @@ generates the same bytes as before.
 | `columns[]` | `name`, `label`, `type` (`string text integer decimal money percent boolean date datetime email phone lookup`), `search`, `sort`, `filter`, `list` (default `true`; `false` = filter or formula input only), `total` (sum/count aggregates, and formulas over totalled columns). The source is one of: a source column (default); `latest: {relation, column, order_by}` (newest related row, one subquery); `aggregate: {fn: sum\|count\|avg\|max\|min, relation, column, period_column, where: {col: value}}` (`withSum`/`withCount`/... bound to the period); `formula`; `lookup: {model, label, key, tenant}` (type `lookup`, name ends in `_id`) |
 | `formula` | A fixed grammar, parsed when generating and compiled to PHP, never `eval`'d: `ratio(a, b)`, `percent(a, b)` (0-100), `diff(a, b)`, `sum(a, ...)`, `mean_nonzero(a, ...)`, `min(...)`, `max(...)`, numbers, and numeric columns (formulas can only read formulas declared above them). Dividing by 0 or null gives **0** |
 | `filters[]` | `{name, type: exists, relation, period_column, where, default}`: `?filter[name]=1` keeps rows that have a related row in the period, `0` keeps rows without one, and an absent param applies `default` |
-| `pivot[]` | `{key, group, from, where, label, lookup_key, order_by, tenant, sum_as, value: {fn: sum\|count, relation, column, match, period_column, where}}`: one numeric column per row of the `from` lookup table, under `row.pivot.<key>_<lookup id>`. `sum_as` adds a row column holding the group's sum, which formulas can use |
+| `pivot[]` | `{key, group, from, where, label, lookup_key, order_by, tenant, sum_as, type, value: {fn: sum\|count, relation, column, match, period_column, where}}`: one numeric column per row of the `from` lookup table, under `row.pivot.<key>_<lookup id>`. `sum_as` adds a row column holding the group's sum, which formulas can use. `type` (`number` default, `money`, `percent`) is the cells' display type, sent as `meta.pivot[].type` |
 | `detail` | `{relation, period_column, columns, order_by, children: {relation, columns, order_by}}`: `GET {id}/detail`, the row's related rows (hasMany), paginated. Columns can be `relation.column` (belongsTo/hasOne), output as `relation_column` |
 | `export` | `[csv]`: streamed, gated by its own `Export` permission |
 | `menu` | As in crud |
@@ -211,7 +211,7 @@ error bodies follow `ELGIBOR_RESPONSE_ENVELOPE`:
   "meta": {
     "current_page": 1, "per_page": 15, "total": 16, "last_page": 2,
     "period": {"start": "2026-12-01", "end": "2026-12-31"},
-    "pivot": [{"group": "BK per kelompok per toko", "key": "bk_type1_1", "label": "BK Semen"}],
+    "pivot": [{"group": "BK per kelompok per toko", "key": "bk_type1_1", "label": "BK Semen", "type": "money"}],
     "totals": {"bk_akomodasi": 2400000, "target_nominal": 160000000, "achievement_nominal_pct": 85}
   }
 }
@@ -219,8 +219,8 @@ error bodies follow `ELGIBOR_RESPONSE_ENVELOPE`:
 
 A row contains `id`, the listed columns in spec order (a listed lookup column adds `<name without _id>_label`),
 then `pivot` when the spec has one. Numbers are JSON numbers: SQL decimals rounded to 2 places, exact up to 2^53.
-An aggregate or pivot cell with no data is `0`. `meta.pivot` lists every pivot column in order, and every row has
-every key. `meta.totals` appears only when a column has `total: true`; it covers every filtered row, not just the
+An aggregate or pivot cell with no data is `0`. `meta.pivot` lists every pivot column in order (`{group, key, label, type}`, `type` always present), and every row
+has every key. `meta.totals` appears only when a column has `total: true`; it covers every filtered row, not just the
 page. Detail rows are `{id, <columns>, children: [...]}` with raw column values. CSV columns are the listed
 columns (lookup labels instead of ids), then one `<group>: <label>` per pivot column, in the list's sort order.
 Text cells (header included) starting with tab or CR, or with `= + - @` after leading whitespace, get a `'`

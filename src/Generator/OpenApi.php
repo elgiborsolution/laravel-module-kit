@@ -237,7 +237,8 @@ final class OpenApi
         $pageMeta = ['current_page' => ['type' => 'integer'], 'per_page' => ['type' => 'integer'], 'total' => ['type' => 'integer'], 'last_page' => ['type' => 'integer']];
         $periodSchema = ['type' => 'object', 'properties' => ['start' => ['type' => 'string', 'format' => 'date'], 'end' => ['type' => 'string', 'format' => 'date']]];
         $meta = $pageMeta + ['period' => $periodSchema, 'pivot' => ['type' => 'array', 'description' => 'Pivot columns in order; keys are stable per lookup row (<pivot key>_<lookup id>)',
-            'items' => ['type' => 'object', 'required' => ['group', 'key', 'label'], 'properties' => ['group' => ['type' => 'string'], 'key' => ['type' => 'string'], 'label' => ['type' => 'string']]]]];
+            'items' => ['type' => 'object', 'required' => ['group', 'key', 'label', 'type'], 'properties' => ['group' => ['type' => 'string'], 'key' => ['type' => 'string'], 'label' => ['type' => 'string'],
+                'type' => ['enum' => ['number', 'money', 'percent'], 'description' => 'Display type of the cells (pivot[].type, default number)']]]]];
         $totals = $r->columnsWhere(fn ($col) => $col['total']);
         if ($totals !== []) {
             $meta['totals'] = ['type' => 'object', 'description' => 'Over every filtered row, not only this page', 'properties' => array_combine(array_column($totals, 'name'), array_map(fn ($col) => ['type' => 'number', 'title' => $col['label']], $totals))];

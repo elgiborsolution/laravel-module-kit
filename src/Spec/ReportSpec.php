@@ -14,7 +14,7 @@ namespace ElgiborSolution\ModuleKit\Spec;
  * @phpstan-type Column array{name: string, label: string, type: string, source: string, latest: Latest|null, aggregate: Aggregate|null, formula: array<mixed>|null, lookup: ColumnLookup|null, search: bool, sort: bool, filter: bool, list: bool, total: bool}
  * @phpstan-type Filter array{name: string, label: string, relation: string, period_column: string|null, where: WhereMap, default: bool|null}
  * @phpstan-type PivotValue array{fn: string, relation: string, column: string|null, match: string, period_column: string|null, where: WhereMap}
- * @phpstan-type Pivot array{key: string, group: string, from: string, where: WhereMap, label: string, lookup_key: string|null, order_by: string|null, tenant: bool, sum_as: string|null, value: PivotValue}
+ * @phpstan-type Pivot array{key: string, group: string, from: string, where: WhereMap, label: string, lookup_key: string|null, order_by: string|null, tenant: bool, sum_as: string|null, type: string, value: PivotValue}
  * @phpstan-type DetailChildren array{relation: string, columns: list<string>, order_by: string|null}
  * @phpstan-type Detail array{relation: string, period_column: string|null, columns: list<string>, order_by: string|null, children: DetailChildren|null}
  * @phpstan-type Period array{type: string, required: bool, default: string, max_days: int}

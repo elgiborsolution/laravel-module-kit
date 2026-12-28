@@ -10,7 +10,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
   Spec keys: `period` (month | date_range), `scope.where` (bound conditions, `any` groups, relation conditions,
   period-relative values such as `period_end+15d`), `scope.self` (own rows unless `ViewAll`), `columns` (source
   column, `latest`, `aggregate`, `formula`, `lookup`; `search`/`sort`/`filter`/`list`/`total`), `filters`
-  (`exists`), `pivot` (one column per lookup row, `sum_as`), `detail` (paginated, `children`), `export: [csv]`.
+  (`exists`), `pivot` (one column per lookup row, `sum_as`, display `type` sent as `meta.pivot[].type`), `detail` (paginated, `children`), `export: [csv]`.
 - Generated for reports: index/detail FormRequests that allow-list query parameters (an unknown parameter is a
   422), a controller (aggregates as period-bound subqueries, one grouped query per pivot value source, totals in
   one query, CSV streamed in chunks in the list's sort order, formula-injection-safe text cells, numbers

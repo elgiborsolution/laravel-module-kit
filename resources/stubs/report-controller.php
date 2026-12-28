@@ -59,7 +59,7 @@ if ($s->tenant) {
     $uses[] = 'Illuminate\\Auth\\Access\\AuthorizationException';
 }
 $periodType = 'array{start: CarbonImmutable, end: CarbonImmutable}';
-$pivotColType = 'list<array{group: string, group_key: string, key: string, label: string, source: int, lookup: string}>';
+$pivotColType = 'list<array{group: string, group_key: string, key: string, label: string, type: string, source: int, lookup: string}>';
 // Plain source columns read by the list (lookup ids too: filters and labels).
 $plain = array_column($r->columnsWhere(fn ($col) => $col['source'] === 'column'), 'name');
 $select = array_map(fn (string $n) => $table.'.'.$n, array_values(array_unique(array_merge([$key], $plain))));
@@ -138,7 +138,7 @@ class <?= $c->controller() ?> extends Controller
 
         return $this->withMeta(ApiResponse::paginated($page->through(fn (object $row): array => $this->row((array) $row, $columns, $pivot))), [
             'period' => ['start' => $period['start']->toDateString(), 'end' => $period['end']->toDateString()],
-            'pivot' => array_map(fn (array $col): array => ['group' => $col['group'], 'key' => $col['key'], 'label' => $col['label']], $columns),
+            'pivot' => array_map(fn (array $col): array => ['group' => $col['group'], 'key' => $col['key'], 'label' => $col['label'], 'type' => $col['type']], $columns),
 <?php if ($totals !== []): ?>
             'totals' => $totals,
 <?php endif; ?>
@@ -416,7 +416,7 @@ class <?= $c->controller() ?> extends Controller
 <?php $pc = $c->reportClass($p['from']); $pt = $c->table($pc); $lk = $p['lookup_key'] ?? $pt['key']; ?>
         foreach (<?= ReportCode::short($pc) ?>::query()<?= $p['tenant'] ? "->where('tenant_id', self::tenant())" : '' ?><?= ReportCode::whereMap($p['where']) ?><?= $p['order_by'] !== null && $p['order_by'] !== $lk ? '->orderBy('.Php::str($p['order_by']).')' : '' ?>->orderBy(<?= Php::str($lk) ?>)->toBase()->get([<?= Php::str($lk.' as lookup_id') ?>, <?= Php::str($p['label'].' as lookup_label') ?>]) as $lookup) {
             $id = is_scalar($lookup->lookup_id) ? (string) $lookup->lookup_id : '';
-            $columns[] = ['group' => <?= Php::str($p['group']) ?>, 'group_key' => <?= Php::str($p['key']) ?>, 'key' => <?= Php::str($p['key'].'_') ?>.$id, 'label' => is_scalar($lookup->lookup_label) ? (string) $lookup->lookup_label : '', 'source' => <?= $pivotSource[$i] ?>, 'lookup' => $id];
+            $columns[] = ['group' => <?= Php::str($p['group']) ?>, 'group_key' => <?= Php::str($p['key']) ?>, 'key' => <?= Php::str($p['key'].'_') ?>.$id, 'label' => is_scalar($lookup->lookup_label) ? (string) $lookup->lookup_label : '', 'type' => <?= Php::str($p['type']) ?>, 'source' => <?= $pivotSource[$i] ?>, 'lookup' => $id];
         }
 <?php endforeach; ?>
 

@@ -34,6 +34,7 @@ class ReportSpecTest extends TestCase
         yield 'crud key in a report' => [fn ($d) => $d + ['table' => 'sales'], "(root): Property 'table' is not allowed"];
         yield 'missing period' => [fn ($d) => self::unset($d, 'period'), '(root): The required properties (period) are missing'];
         yield 'bad period type' => [fn ($d) => self::set($d, 'period.type', 'week'), 'period.type'];
+        yield 'bad pivot type' => [fn ($d) => self::set($d, 'pivot.0.type', 'currency'), 'pivot[0].type'];
         yield 'unknown column key' => [fn ($d) => self::set($d, 'columns.0.colour', 'red'), 'columns[0]'];
         yield 'formula unknown column' => [fn ($d) => self::set($d, 'columns.12.formula', 'percent(achievement_nominal, target_amount)'), "columns[12].formula: unknown column 'target_amount'"];
         yield 'formula reads a later formula' => [fn ($d) => self::set($d, 'columns.12.formula', 'sum(achievement_pct)'), "columns[12].formula: unknown column 'achievement_pct'"];

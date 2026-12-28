@@ -36,9 +36,9 @@ columns:
 filters:
   - { name: has_spd, label: Only salesmen with an SPD, type: exists, relation: visitSchedules, period_column: period_start, default: true }
 pivot:
-  - { key: bk_type1, group: BK per kelompok per toko, from: KetentuanBkName, where: { type: 1 }, label: name, sum_as: bk_type1,
+  - { key: bk_type1, group: BK per kelompok per toko, from: KetentuanBkName, where: { type: 1 }, label: name, sum_as: bk_type1, type: money,
       value: { fn: sum, relation: categoryBk, column: nominal_bk, match: ketentuan_name_id, period_column: tanggal } }
-  - { key: bk_type2, group: BK per bulan, from: KetentuanBkName, where: { type: 2 }, label: name, sum_as: bk_type2,
+  - { key: bk_type2, group: BK per bulan, from: KetentuanBkName, where: { type: 2 }, label: name, sum_as: bk_type2, type: money,
       value: { fn: sum, relation: categoryBk, column: nominal_bk, match: ketentuan_name_id, period_column: tanggal } }
 detail:                           # GET {id}/detail: the salesman's trips (SPD) in the period + BK earned per trip
   relation: visitSchedules

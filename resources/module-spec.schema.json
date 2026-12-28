@@ -233,6 +233,7 @@
         "order_by": { "$ref": "#/$defs/column", "description": "Default: lookup_key." },
         "tenant": { "type": "boolean", "description": "Lookup table scoped to the current tenant (default: the report's tenant)." },
         "sum_as": { "$ref": "#/$defs/column", "description": "Also add a row column with the sum of this group (usable in formulas)." },
+        "type": { "enum": ["number", "money", "percent"], "default": "number", "description": "Display type of the cells, sent as meta.pivot[].type (values are JSON numbers either way)." },
         "value": {
           "type": "object",
           "additionalProperties": false,

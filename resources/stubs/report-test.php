@@ -548,7 +548,7 @@ class <?= $b ?>Test extends TestCase
         $values = $this->rowOf($res, $row);
 <?php foreach ($pivots as $i => [$p, $rel, $lookupClass]): ?>
         $key = <?= Php::str($p['key'].'_') ?>.$lookups[<?= $i ?>]->getKey();
-        $this->assertContains(['group' => <?= Php::str($p['group']) ?>, 'key' => $key, 'label' => (string) $lookups[<?= $i ?>]->getAttribute(<?= Php::str($p['label']) ?>)], $meta);
+        $this->assertContains(['group' => <?= Php::str($p['group']) ?>, 'key' => $key, 'label' => (string) $lookups[<?= $i ?>]->getAttribute(<?= Php::str($p['label']) ?>), 'type' => <?= Php::str($p['type']) ?>], $meta);
         $this->assertEqualsWithDelta(<?= $p['value']['fn'] === 'count' ? 1 : 100 ?>, $values['pivot'][$key], 0.001); // inside the period only
         $this->assertEquals(0, $values['pivot'][<?= Php::str($p['key'].'_') ?>.$empty[<?= $i ?>]->getKey()]);
 <?php if ($p['sum_as'] !== null): ?>

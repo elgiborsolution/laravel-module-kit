@@ -247,11 +247,12 @@ final class ReportSpecLoader
                 'order_by' => isset($pv['order_by']) ? (string) $pv['order_by'] : null,
                 'tenant' => (bool) ($pv['tenant'] ?? $tenant),
                 'sum_as' => isset($pv['sum_as']) ? (string) $pv['sum_as'] : null,
+                'type' => (string) ($pv['type'] ?? 'number'),
                 'value' => ['fn' => (string) $v['fn'], 'relation' => (string) $v['relation'], 'column' => isset($v['column']) ? (string) $v['column'] : null,
                     'match' => (string) $v['match'], 'period_column' => isset($v['period_column']) ? (string) $v['period_column'] : null, 'where' => $map($v['where'] ?? null)],
             ];
             if (isset($pv['sum_as'])) {
-                $columns[] = ['name' => (string) $pv['sum_as'], 'label' => (string) $pv['group'], 'type' => 'decimal', 'source' => 'sum_as', 'latest' => null, 'aggregate' => null,
+                $columns[] = ['name' => (string) $pv['sum_as'], 'label' => (string) $pv['group'], 'type' => match ($pv['type'] ?? 'number') { 'money' => 'money', 'percent' => 'percent', default => 'decimal' }, 'source' => 'sum_as', 'latest' => null, 'aggregate' => null,
                     'formula' => null, 'lookup' => null, 'search' => false, 'sort' => false, 'filter' => false, 'list' => true, 'total' => false];
             }
         }
