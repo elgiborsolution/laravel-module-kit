@@ -3,6 +3,7 @@
     <testsuites>
         <testsuite name="ModuleKit">
             <directory>tests</directory>
+            <exclude>tests/Fixtures</exclude>
         </testsuite>
     </testsuites>
     <source>
