@@ -173,7 +173,7 @@ the same number of queries for 2 and 8 rows); streamed CSV export with formula e
 through the record policy; and lifecycle permission, reason, allowed-from and history.
 
 CI (`generated` job) builds a laravel-starter app with `fixture/setup.sh` and runs `fixture/run.sh`. That
-generates the fixture specs, checks that a second run is a no-op, runs the whole app suite on SQLite (envelope
+generates the fixture specs, checks that a second run is a no-op, runs the generated tests on SQLite (envelope
 off and on), MySQL 8.4 and PostgreSQL 16, and runs PHPStan level 8 over the generated code.
 
 ## Performance
