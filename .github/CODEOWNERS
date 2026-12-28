@@ -1,0 +1,5 @@
+# Security-sensitive paths: spec validation, literal escaping, templates of generated authorization/tenancy code.
+* @elgibor-solution
+/src/Spec/ @elgibor-solution
+/src/Generator/ @elgibor-solution
+/resources/ @elgibor-solution

@@ -1,0 +1,61 @@
+{
+    "name": "elgibor-solution/laravel-module-kit",
+    "description": "Generate production-grade Laravel modules from a YAML spec using the elgiborsolution packages",
+    "type": "library",
+    "license": "Apache-2.0",
+    "keywords": [
+        "laravel",
+        "elgibor",
+        "generator",
+        "scaffolding",
+        "module"
+    ],
+    "require": {
+        "php": "^8.3",
+        "illuminate/console": "^12.0|^13.0",
+        "illuminate/filesystem": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0",
+        "opis/json-schema": "^2.4",
+        "symfony/yaml": "^7.0|^8.0"
+    },
+    "require-dev": {
+        "elgibor-solution/laravel-support": "^1.2",
+        "larastan/larastan": "^3.0",
+        "orchestra/testbench": "^10.0|^11.0",
+        "phpunit/phpunit": "^11.0|^12.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "ElgiborSolution\\ModuleKit\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "ElgiborSolution\\ModuleKit\\Tests\\": "tests/",
+            "App\\Models\\": "tests/Fixtures/app/Models/"
+        }
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "1.x-dev"
+        },
+        "laravel": {
+            "providers": [
+                "ElgiborSolution\\ModuleKit\\ModuleKitServiceProvider"
+            ]
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "lint": [
+            "@php vendor/bin/esol-lint readme README.md",
+            "@php vendor/bin/esol-lint money src"
+        ]
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

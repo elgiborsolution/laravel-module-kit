@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/elgiborsolution/laravel-module-kit/resources/module-spec.schema.json",
+  "title": "elgiborsolution module spec, version 1",
+  "description": "One module (one Eloquent model + its API) for esol:make-module (Laravel) and ng generate @elgiborsolution/ui:module (Angular). Single source of the spec format.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "module", "resource", "model", "table", "label", "fields"],
+  "properties": {
+    "version": { "const": 1 },
+    "module": { "$ref": "#/$defs/studly", "description": "Permission Module segment (StudlyCase), e.g. DataSales." },
+    "resource": { "$ref": "#/$defs/studly", "description": "Permission Resource segment (plural StudlyCase), e.g. Salesmen." },
+    "model": { "$ref": "#/$defs/studly", "description": "Eloquent model class name (App\\Models\\<model>)." },
+    "table": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Database table." },
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["singular", "plural"],
+      "properties": {
+        "singular": { "$ref": "#/$defs/text" },
+        "plural": { "$ref": "#/$defs/text" }
+      }
+    },
+    "tenant": { "type": "boolean", "default": true, "description": "tenant_id string(64) NOT NULL default '' scoped through TenantResolver; unique columns become unique(tenant_id, column)." },
+    "number": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "format"],
+      "description": "Document number from laravel-support Sequence (gapless, per tenant).",
+      "properties": {
+        "field": { "$ref": "#/$defs/column" },
+        "format": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9 ./_{}:-]+$", "description": "Sequence format, exactly one {SEQ} or {SEQ:n}; tokens {YEAR} {YY} {MONTH} {DAY}." },
+        "on": { "enum": ["create", "approved"], "default": "create", "description": "approved requires workflow." }
+      }
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/field" }
+    },
+    "attachments": {
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/attachment" }
+    },
+    "workflow": { "$ref": "#/$defs/workflow" },
+    "lifecycle": { "$ref": "#/$defs/lifecycle" },
+    "on_approved": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provision_user": { "$ref": "#/$defs/provisionUser" }
+      }
+    },
+    "notifications": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "submitted": { "$ref": "#/$defs/notification" },
+        "approved": { "$ref": "#/$defs/notification" },
+        "rejected": { "$ref": "#/$defs/notification" },
+        "returned": { "$ref": "#/$defs/notification" }
+      }
+    },
+    "export": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["csv"] }
+    },
+    "menu": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "parent": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9 ._-]{0,63}$", "description": "Parent menu item key or label (normalised to a lowercase key, e.g. Team -> team)." },
+        "label": { "$ref": "#/$defs/text" },
+        "icon": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+        "order": { "type": "integer", "minimum": 0, "maximum": 100000 }
+      }
+    }
+  },
+  "$defs": {
+    "studly": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]{0,63}$" },
+    "column": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+    "text": { "type": "string", "minLength": 1, "maxLength": 191 },
+    "channel": { "enum": ["database", "whatsapp", "esolution-email"] },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "$ref": "#/$defs/column" },
+        "type": { "enum": ["string", "text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "lookup", "region"] },
+        "label": { "$ref": "#/$defs/text" },
+        "length": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "string length (string type only)." },
+        "precision": { "type": "integer", "minimum": 1, "maximum": 38, "description": "decimal total digits (default 18)." },
+        "scale": { "type": "integer", "minimum": 0, "maximum": 10, "description": "decimal places (default 2)." },
+        "rules": {
+          "type": "array",
+          "maxItems": 30,
+          "items": { "type": "string", "pattern": "^[a-z_]+(:[^|]{1,200})?$" },
+          "description": "Extra Laravel validation rules (no pipes). `required` makes the column NOT NULL. Use unique: true / type: lookup instead of unique/exists rules."
+        },
+        "unique": { "type": "boolean", "default": false },
+        "list": { "type": "boolean", "default": false, "description": "Shown as a list column." },
+        "search": { "type": "boolean", "default": false, "description": "Included in ?search= (string-like types)." },
+        "sort": { "type": "boolean", "default": false },
+        "filter": { "type": "boolean", "default": false, "description": "?filter[name]= (enum, lookup, boolean, date, integer, string, region)." },
+        "options": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 200,
+          "propertyNames": { "pattern": "^[A-Za-z0-9_-]{1,32}$" },
+          "additionalProperties": { "$ref": "#/$defs/text" },
+          "description": "enum: stored key => label."
+        },
+        "lookup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["model", "label"],
+          "properties": {
+            "model": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*(\\\\[A-Z][A-Za-z0-9]*)+$", "description": "Eloquent model FQCN, must exist in the app when generating." },
+            "label": { "$ref": "#/$defs/column" },
+            "key": { "$ref": "#/$defs/column", "description": "Default: the model's key name." },
+            "depends_on": { "$ref": "#/$defs/column", "description": "Another lookup field of this spec; the child must belong to it." },
+            "parent_column": { "$ref": "#/$defs/column", "description": "Column on the child lookup table holding the parent key (default: depends_on)." },
+            "tenant": { "type": "boolean", "description": "Lookup table has tenant_id and is scoped to the current tenant (default: the module's tenant)." }
+          }
+        },
+        "level": { "enum": ["province", "city", "district", "subdistrict", "village"], "description": "region: official dotted code level (Kemendagri, as in @elgiborsolution/indonesian-regions): province NN, city NN.NN, district (kecamatan) NN.NN.NN, subdistrict (kelurahan/desa) NN.NN.NN.NNNN; village = alias of subdistrict." },
+        "within": { "$ref": "#/$defs/column", "description": "region: another region field of a higher level; when both are filled this code must lie inside it." }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "enum" } } }, "then": { "required": ["options"] } },
+        { "if": { "properties": { "type": { "const": "lookup" } } }, "then": { "required": ["lookup"] } },
+        { "if": { "properties": { "type": { "const": "region" } } }, "then": { "required": ["level"] } }
+      ]
+    },
+    "attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/key" },
+        "label": { "$ref": "#/$defs/text" },
+        "required": { "type": "boolean", "default": false },
+        "mimes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["jpg", "jpeg", "png", "webp", "pdf"] }, "default": ["jpg", "png", "pdf"] },
+        "max_kb": { "type": "integer", "minimum": 1, "maximum": 102400, "default": 4096 }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stages"],
+      "description": "approval-flow 2.1 workflow.",
+      "properties": {
+        "submit_on_create": { "type": "boolean", "default": true },
+        "max_resubmits": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "stages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "label", "permission", "approvers"],
+            "properties": {
+              "key": { "$ref": "#/$defs/key" },
+              "label": { "$ref": "#/$defs/text" },
+              "permission": { "$ref": "#/$defs/studly", "description": "Action segment: <module>.<resource>.<permission>." },
+              "approvers": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type"],
+                "properties": {
+                  "type": { "enum": ["permission", "requester_superior"] }
+                }
+              },
+              "checklist": { "type": "array", "maxItems": 100, "uniqueItems": true, "items": { "$ref": "#/$defs/key" }, "description": "Field or attachment names the approver marks valid/invalid (all required)." },
+              "reason_required_on_reject": { "type": "boolean", "default": false },
+              "reason_required_on_return": { "type": "boolean", "default": false },
+              "allow_return": { "type": "boolean", "default": false }
+            }
+          }
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "initial", "transitions"],
+      "description": "support HasLifecycle; applies after approval when there is a workflow, else on create.",
+      "properties": {
+        "field": { "$ref": "#/$defs/column" },
+        "initial": { "$ref": "#/$defs/key" },
+        "transitions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "from", "to"],
+            "properties": {
+              "action": { "$ref": "#/$defs/studly" },
+              "from": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/key" } },
+              "to": { "$ref": "#/$defs/key" },
+              "reason_required": { "type": "boolean", "default": false }
+            }
+          }
+        }
+      }
+    },
+    "provisionUser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username", "name", "roles"],
+      "properties": {
+        "username": { "$ref": "#/$defs/column" },
+        "name": { "$ref": "#/$defs/column" },
+        "email": { "$ref": "#/$defs/column" },
+        "roles": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "$ref": "#/$defs/text" }, "description": "Exactly one role_name (users have a single roles_id)." },
+        "activation_channels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/channel" } }
+      }
+    },
+    "notification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["to", "channels"],
+      "properties": {
+        "to": { "enum": ["approvers", "requester"] },
+        "channels": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/channel" } },
+        "template": { "type": "string", "pattern": "^[a-z0-9_]{1,512}$", "description": "Approved WhatsApp template name (default <table>_<event>)." }
+      }
+    }
+  }
+}
