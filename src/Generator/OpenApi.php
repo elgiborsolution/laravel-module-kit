@@ -143,6 +143,143 @@ final class OpenApi
         return json_encode($doc, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n";
     }
 
+    /** kind: report: list (+ export, detail, lookups), row/meta schemas with pivot and totals. */
+    public static function report(Context $c): string
+    {
+        $s = $c->spec;
+        /** @var \ElgiborSolution\ModuleKit\Spec\ReportSpec $r */
+        $r = $s->report;
+        $k = new ReportCode($c);
+        $b = $c->base();
+        $base = '/api/'.$s->slug();
+        $ref = fn (string $name) => ['$ref' => "#/components/schemas/{$name}"];
+        $page = fn (string $item, string $meta) => ['type' => 'object', 'required' => ['status', 'message', 'data', 'errors', 'meta'], 'properties' => [
+            'status' => ['type' => 'integer'], 'message' => ['type' => 'string'], 'data' => ['type' => 'array', 'items' => $ref($item)],
+            'errors' => ['type' => ['object', 'null']], 'meta' => $ref($meta),
+        ]];
+        $json = fn (array $schema) => ['content' => ['application/json' => ['schema' => $schema]]];
+        $errors = [
+            '401' => ['description' => 'Unauthenticated'],
+            '403' => ['description' => 'Missing permission'.($s->tenant ? ' or no tenant' : '')],
+            '422' => ['description' => 'Missing/invalid period or an unknown or invalid parameter'],
+        ];
+        $op = fn (string $summary, string $action, array $extra) => ['summary' => $summary, 'tags' => [$s->plural], 'x-permission' => $s->permission($action)] + $extra;
+        $month = $r->period['type'] === 'month';
+        $period = $month
+            ? [['name' => 'period', 'in' => 'query', 'required' => $r->period['required'], 'schema' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}$', 'description' => 'YYYY-MM; default the '.$r->period['default'].' month']]]
+            : [['name' => 'from', 'in' => 'query', 'required' => $r->period['required'], 'schema' => ['type' => 'string', 'format' => 'date']],
+                ['name' => 'to', 'in' => 'query', 'required' => $r->period['required'], 'schema' => ['type' => 'string', 'format' => 'date', 'description' => 'At most '.$r->period['max_days'].' days after from']]];
+        $pageParams = [
+            ['name' => 'page', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1]],
+            ['name' => 'per_page', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100]],
+        ];
+        $sorts = array_keys($k->sorts());
+        $query = array_merge($period, $pageParams, [
+            ['name' => 'search', 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 100]],
+            ['name' => 'sort', 'in' => 'query', 'schema' => ['type' => 'string', 'enum' => array_merge($sorts, array_map(fn ($v) => '-'.$v, $sorts))]],
+        ]);
+        foreach ($r->columnsWhere(fn ($col) => $col['filter']) as $col) {
+            $query[] = ['name' => "filter[{$col['name']}]", 'in' => 'query', 'schema' => self::reportScalar($col['type'])];
+        }
+        foreach ($r->filters as $f) {
+            $query[] = ['name' => "filter[{$f['name']}]", 'in' => 'query', 'schema' => ['type' => 'boolean', 'description' => "{$f['label']}: 1 = with a {$f['relation']} row, 0 = without".($f['default'] !== null ? '; default '.($f['default'] ? '1' : '0') : '')]];
+        }
+
+        $paths = [$base => ['get' => $op("{$s->plural} report", 'View', [
+            'description' => 'Read-only report. Each row: id, the listed columns'.($r->pivots !== [] ? ', pivot: {<key>: number} with one key per meta.pivot entry' : '').'. Numbers are JSON numbers (aggregates and pivot cells without data are 0; division by 0 gives 0; percent columns are 0-100).'
+                .($r->self !== null ? " Users without {$s->permission($r->self['permission'])} only see rows whose {$r->self['column']} is their {$r->self['user_attribute']}." : ''),
+            'parameters' => $query,
+            'responses' => ['200' => ['description' => 'Page'] + $json($page("{$b}Row", "{$b}Meta"))] + $errors,
+        ])]];
+        if ($s->exportCsv) {
+            $paths["{$base}/export"] = ['get' => $op("Export {$s->plural} (CSV)", 'Export', [
+                'description' => 'Same scope, filters and search as the list (page/per_page ignored). Columns: the listed columns (lookup labels), then one per pivot column ("<group>: <label>"). Cells starting with = + - @ tab or CR are prefixed with a quote. File name '.$s->slug().'-<period>.csv.',
+                'parameters' => array_merge($query, [['name' => 'format', 'in' => 'query', 'schema' => ['type' => 'string', 'enum' => ['csv']]]]),
+                'responses' => ['200' => ['description' => 'Streamed CSV', 'content' => ['text/csv' => ['schema' => ['type' => 'string']]]]] + $errors,
+            ])];
+        }
+        if ($r->detail !== null) {
+            $paths["{$base}/{id}/detail"] = ['get' => $op("Detail of one {$s->singular} row", 'View', [
+                'description' => "The row's {$r->detail['relation']}".($r->detail['period_column'] !== null ? ' in the period' : '').', paginated'.($r->detail['children'] !== null ? ", each with children ({$r->detail['children']['relation']})" : '').'. Values are raw column values.',
+                'parameters' => array_merge([['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => ['integer', 'string']]]], $period, $pageParams),
+                'responses' => ['200' => ['description' => 'Page'] + $json($page("{$b}DetailRow", "{$b}DetailMeta"))] + $errors + ['404' => ['description' => 'Unknown id or a row outside the user\'s scope']],
+            ])];
+        }
+        $lookups = $r->columnsWhere(fn ($col) => $col['type'] === 'lookup');
+        if ($lookups !== []) {
+            $paths["{$base}/lookups/{field}"] = ['get' => $op('Lookup options (filters)', 'View', [
+                'parameters' => [
+                    ['name' => 'field', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'enum' => array_column($lookups, 'name')]],
+                    ['name' => 'search', 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 100]],
+                ],
+                'responses' => ['200' => ['description' => 'Max 50 options'] + $json(['type' => 'object', 'properties' => ['data' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['value' => [], 'label' => []]]]]])] + $errors,
+            ])];
+        }
+
+        $row = ['id' => ['type' => ['integer', 'string']]];
+        foreach ($r->columns as $col) {
+            if (! $col['list']) {
+                continue;
+            }
+            $schema = self::reportScalar($col['type']) + ['title' => $col['label']];
+            if ($col['source'] === 'column' || $col['source'] === 'latest') {
+                $schema['type'] = [$schema['type'], 'null'];
+            }
+            $row[$col['name']] = $schema;
+            if ($col['type'] === 'lookup') {
+                $row[ReportCode::labelKey($col['name'])] = ['type' => ['string', 'null'], 'title' => $col['label']];
+            }
+        }
+        if ($r->pivots !== []) {
+            $row['pivot'] = ['type' => 'object', 'additionalProperties' => ['type' => 'number'], 'description' => 'meta.pivot key => value'];
+        }
+        $pageMeta = ['current_page' => ['type' => 'integer'], 'per_page' => ['type' => 'integer'], 'total' => ['type' => 'integer'], 'last_page' => ['type' => 'integer']];
+        $periodSchema = ['type' => 'object', 'properties' => ['start' => ['type' => 'string', 'format' => 'date'], 'end' => ['type' => 'string', 'format' => 'date']]];
+        $meta = $pageMeta + ['period' => $periodSchema, 'pivot' => ['type' => 'array', 'description' => 'Pivot columns in order; keys are stable per lookup row (<pivot key>_<lookup id>)',
+            'items' => ['type' => 'object', 'required' => ['group', 'key', 'label'], 'properties' => ['group' => ['type' => 'string'], 'key' => ['type' => 'string'], 'label' => ['type' => 'string']]]]];
+        $totals = $r->columnsWhere(fn ($col) => $col['total']);
+        if ($totals !== []) {
+            $meta['totals'] = ['type' => 'object', 'description' => 'Over every filtered row, not only this page', 'properties' => array_combine(array_column($totals, 'name'), array_map(fn ($col) => ['type' => 'number', 'title' => $col['label']], $totals))];
+        }
+        $schemas = ["{$b}Row" => ['type' => 'object', 'properties' => $row], "{$b}Meta" => ['type' => 'object', 'properties' => $meta]];
+        if ($r->detail !== null) {
+            $detail = ['id' => ['type' => ['integer', 'string']]];
+            foreach ($r->detail['columns'] as $col) {
+                $detail[\ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col)] = ['description' => "Raw value of {$col}"];
+            }
+            if ($r->detail['children'] !== null) {
+                $child = ['id' => ['type' => ['integer', 'string']]];
+                foreach ($r->detail['children']['columns'] as $col) {
+                    $child[\ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col)] = ['description' => "Raw value of {$col}"];
+                }
+                $detail['children'] = ['type' => 'array', 'items' => ['type' => 'object', 'properties' => $child]];
+            }
+            $schemas["{$b}DetailRow"] = ['type' => 'object', 'properties' => $detail];
+            $schemas["{$b}DetailMeta"] = ['type' => 'object', 'properties' => $pageMeta + ['period' => $periodSchema]];
+        }
+
+        $doc = [
+            'openapi' => '3.1.0',
+            'info' => ['title' => "{$s->plural} report ({$s->module}.{$s->resource})", 'version' => '1', 'description' => $c->header().' The page body {status, message, data, errors, meta} is the same with the ApiResponse envelope on or off; errors use the envelope when it is on.'],
+            'paths' => $paths,
+            'components' => ['schemas' => $schemas],
+        ];
+
+        return json_encode($doc, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n";
+    }
+
+    /** @return array{type: string} */
+    private static function reportScalar(string $type): array
+    {
+        return match ($type) {
+            'integer' => ['type' => 'integer'],
+            'decimal', 'money', 'percent' => ['type' => 'number'],
+            'boolean' => ['type' => 'boolean'],
+            'lookup' => ['type' => 'integer'],
+            default => ['type' => 'string'],
+        };
+    }
+
     /** @return list<string> */
     public static function sorts(Context $c): array
     {

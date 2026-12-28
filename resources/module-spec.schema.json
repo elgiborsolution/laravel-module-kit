@@ -2,15 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/elgiborsolution/laravel-module-kit/resources/module-spec.schema.json",
   "title": "elgiborsolution module spec, version 1",
-  "description": "One module (one Eloquent model + its API) for esol:make-module (Laravel) and ng generate @elgiborsolution/ui:module (Angular). Single source of the spec format.",
+  "description": "One module (one Eloquent model + its API) for esol:make-module (Laravel) and ng generate @elgiborsolution/ui:module (Angular). Single source of the spec format. kind: crud (default) is a new table + CRUD API; kind: report (1.1) is a read-only report over an existing model.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "module", "resource", "model", "table", "label", "fields"],
+  "if": { "required": ["kind"], "properties": { "kind": { "const": "report" } } },
+  "then": {
+    "required": ["version", "kind", "module", "resource", "model", "label", "period", "columns"],
+    "properties": { "table": false, "fields": false, "number": false, "attachments": false, "workflow": false, "lifecycle": false, "on_approved": false, "notifications": false }
+  },
+  "else": {
+    "required": ["version", "module", "resource", "model", "table", "label", "fields"],
+    "properties": { "period": false, "scope": false, "columns": false, "filters": false, "pivot": false, "detail": false }
+  },
   "properties": {
-    "version": { "const": 1 },
+    "version": { "enum": [1, 1.1], "description": "1 (1.1 is accepted too; kind: report needs kit 1.1)." },
+    "kind": { "enum": ["crud", "report"], "default": "crud", "description": "crud: new table + CRUD API. report: read-only report over an existing model (no migration, no model changes)." },
     "module": { "$ref": "#/$defs/studly", "description": "Permission Module segment (StudlyCase), e.g. DataSales." },
     "resource": { "$ref": "#/$defs/studly", "description": "Permission Resource segment (plural StudlyCase), e.g. Salesmen." },
-    "model": { "$ref": "#/$defs/studly", "description": "Eloquent model class name (App\\Models\\<model>)." },
+    "model": { "$ref": "#/$defs/studly", "description": "Eloquent model class name (App\\Models\\<model>). kind: report: the existing source model (never migrated or changed)." },
     "table": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Database table." },
     "label": {
       "type": "object",
@@ -78,9 +87,190 @@
         "icon": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
         "order": { "type": "integer", "minimum": 0, "maximum": 100000 }
       }
-    }
+    },
+    "period": { "$ref": "#/$defs/period" },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "kind: report. Rows of the source model the report covers; values are bound, never interpolated.",
+      "properties": {
+        "where": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/condition" } },
+        "self": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["user_attribute", "column"],
+          "description": "Users without the unless_permission action only see rows where <column> = their <user_attribute> (index, detail, export).",
+          "properties": {
+            "user_attribute": { "$ref": "#/$defs/column" },
+            "column": { "$ref": "#/$defs/column" },
+            "unless_permission": { "$ref": "#/$defs/studly", "default": "ViewAll" }
+          }
+        }
+      }
+    },
+    "columns": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "$ref": "#/$defs/reportColumn" } },
+    "filters": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/reportFilter" } },
+    "pivot": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/pivot" } },
+    "detail": { "$ref": "#/$defs/detail" }
   },
   "$defs": {
+    "relation": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]{0,63}$", "description": "Relation method on the model (camelCase)." },
+    "class": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*(\\\\[A-Z][A-Za-z0-9]*)*$", "description": "Eloquent model: short name (App\\Models\\<name>) or FQCN; must exist when generating." },
+    "whereMap": {
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+      "additionalProperties": { "type": ["string", "integer", "boolean"], "maxLength": 191 },
+      "description": "column: value equality conditions (bound)."
+    },
+    "period": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "description": "kind: report. month: ?period=YYYY-MM. date_range: ?from=YYYY-MM-DD&to=YYYY-MM-DD.",
+      "properties": {
+        "type": { "enum": ["month", "date_range"] },
+        "required": { "type": "boolean", "default": true, "description": "true: a request without the period is a 422 (default is then a UI hint). false: the server uses default." },
+        "default": { "enum": ["current", "previous"], "default": "current" },
+        "max_days": { "type": "integer", "minimum": 1, "maximum": 3660, "default": 366, "description": "date_range: longest allowed range." }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "if": { "required": ["any"] },
+      "then": {
+        "additionalProperties": false,
+        "properties": { "any": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/simpleCondition" } } }
+      },
+      "else": { "$ref": "#/$defs/simpleCondition" }
+    },
+    "simpleCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column"],
+      "properties": {
+        "relation": { "$ref": "#/$defs/relation", "description": "The condition applies to a related row (whereHas)." },
+        "column": { "$ref": "#/$defs/column" },
+        "op": { "enum": ["=", "!=", "<", "<=", ">", ">=", "in", "not_in", "null", "not_null"], "default": "=" },
+        "value": {
+          "type": ["string", "integer", "boolean", "array"],
+          "maxLength": 191,
+          "maxItems": 100,
+          "items": { "type": ["string", "integer"], "maxLength": 191 },
+          "description": "Bound value; a list for in/not_in; none for null/not_null. period_start / period_end with an optional offset (period_end+15d, period_start-1m) is the request's period."
+        }
+      }
+    },
+    "reportColumn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "description": "A source-model column (default), or latest / aggregate / formula.",
+      "properties": {
+        "name": { "$ref": "#/$defs/column" },
+        "label": { "$ref": "#/$defs/text" },
+        "type": { "enum": ["string", "text", "integer", "decimal", "money", "percent", "boolean", "date", "datetime", "email", "phone", "lookup"], "description": "Display type (default: string; integer for count; decimal for other aggregates and formulas). percent values are 0-100." },
+        "latest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["relation", "column"],
+          "description": "Value of the newest related row (hasMany/hasOne), one subquery.",
+          "properties": { "relation": { "$ref": "#/$defs/relation" }, "column": { "$ref": "#/$defs/column" }, "order_by": { "$ref": "#/$defs/column", "default": "id" } }
+        },
+        "aggregate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fn", "relation"],
+          "description": "withSum/withCount/... subquery bound to the period.",
+          "properties": {
+            "fn": { "enum": ["sum", "count", "avg", "max", "min"] },
+            "relation": { "$ref": "#/$defs/relation" },
+            "column": { "$ref": "#/$defs/column", "description": "Required except for count." },
+            "period_column": { "$ref": "#/$defs/column", "description": "Date/datetime column of the related table inside the period (omit: all time)." },
+            "where": { "$ref": "#/$defs/whereMap" }
+          }
+        },
+        "formula": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[a-z0-9_(), .]+$", "description": "Fixed grammar over earlier columns: ratio(a, b), percent(a, b), sum(a, ...), diff(a, b), mean_nonzero(a, ...), min(a, ...), max(a, ...), numbers. Division by 0/null gives 0." },
+        "lookup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["model", "label"],
+          "properties": { "model": { "$ref": "#/$defs/class" }, "label": { "$ref": "#/$defs/column" }, "key": { "$ref": "#/$defs/column" }, "tenant": { "type": "boolean" } }
+        },
+        "search": { "type": "boolean", "default": false },
+        "sort": { "type": "boolean", "default": false },
+        "filter": { "type": "boolean", "default": false, "description": "?filter[name]= equality (source columns only)." },
+        "list": { "type": "boolean", "default": true, "description": "false: filter/formula input only, not in the response." },
+        "total": { "type": "boolean", "default": false, "description": "meta.totals over the whole filtered set (aggregates, or formulas over totalled columns)." }
+      }
+    },
+    "reportFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "relation"],
+      "properties": {
+        "name": { "$ref": "#/$defs/key" },
+        "label": { "$ref": "#/$defs/text" },
+        "type": { "const": "exists", "description": "?filter[name]=1: rows with a related row (in the period); 0: rows without." },
+        "relation": { "$ref": "#/$defs/relation" },
+        "period_column": { "$ref": "#/$defs/column" },
+        "where": { "$ref": "#/$defs/whereMap" },
+        "default": { "type": "boolean", "description": "Applied when the parameter is absent." }
+      }
+    },
+    "pivot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "group", "from", "label", "value"],
+      "description": "One numeric column per row of a lookup table; row.pivot.<key>_<lookup id>.",
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "group": { "$ref": "#/$defs/text", "description": "Header group label." },
+        "from": { "$ref": "#/$defs/class" },
+        "where": { "$ref": "#/$defs/whereMap" },
+        "label": { "$ref": "#/$defs/column" },
+        "lookup_key": { "$ref": "#/$defs/column", "description": "Default: the lookup model's key." },
+        "order_by": { "$ref": "#/$defs/column", "description": "Default: lookup_key." },
+        "tenant": { "type": "boolean", "description": "Lookup table scoped to the current tenant (default: the report's tenant)." },
+        "sum_as": { "$ref": "#/$defs/column", "description": "Also add a row column with the sum of this group (usable in formulas)." },
+        "value": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fn", "relation", "match"],
+          "properties": {
+            "fn": { "enum": ["sum", "count"] },
+            "relation": { "$ref": "#/$defs/relation", "description": "hasMany of the source model." },
+            "column": { "$ref": "#/$defs/column" },
+            "match": { "$ref": "#/$defs/column", "description": "Column of the related table holding the lookup key." },
+            "period_column": { "$ref": "#/$defs/column" },
+            "where": { "$ref": "#/$defs/whereMap" }
+          }
+        }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relation", "columns"],
+      "description": "GET {id}/detail: paginated related rows of one report row (hasMany), optional children per detail row.",
+      "properties": {
+        "relation": { "$ref": "#/$defs/relation" },
+        "period_column": { "$ref": "#/$defs/column" },
+        "columns": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "$ref": "#/$defs/detailColumn" } },
+        "order_by": { "$ref": "#/$defs/column" },
+        "children": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["relation", "columns"],
+          "properties": {
+            "relation": { "$ref": "#/$defs/relation" },
+            "columns": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "$ref": "#/$defs/detailColumn" } },
+            "order_by": { "$ref": "#/$defs/column" }
+          }
+        }
+      }
+    },
+    "detailColumn": { "type": "string", "pattern": "^([a-z][A-Za-z0-9]{0,63}\\.)?[a-z][a-z0-9_]{0,62}$", "description": "column, or relation.column (belongsTo/hasOne of the row); output key snake_case with _ (productGroup.name -> product_group_name)." },
     "studly": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]{0,63}$" },
     "column": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
     "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },

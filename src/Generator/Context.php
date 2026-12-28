@@ -14,6 +14,7 @@ final class Context
     /**
      * @param  array<string, array{table: string, key: string, int: bool}>  $lookups  field name => lookup table facts
      * @param  array{region_rule: bool, lifecycle: bool, approval: bool, provisioning: bool}  $features  optional package APIs found in the app
+     * @param  array<string, mixed>  $report  kind: report facts (ReportInspector::inspect())
      */
     public function __construct(
         public readonly ModuleSpec $spec,
@@ -23,7 +24,45 @@ final class Context
         public readonly string $testCase,
         public readonly array $lookups,
         public readonly array $features,
+        public readonly array $report = [],
     ) {}
+
+    /** Class-name stem: the model (crud) or the resource (report, whose model is the app's existing one). */
+    public function base(): string
+    {
+        return $this->spec->report !== null ? $this->spec->report->base : $this->spec->model;
+    }
+
+    /** kind: report: FQCN of a model named in the spec (short name or FQCN). */
+    public function reportClass(string $name): string
+    {
+        /** @var array<string, string> $classes */
+        $classes = $this->report['classes'] ?? [];
+
+        return $classes[$name] ?? (str_contains($name, '\\') ? $name : $this->namespace.'\\Models\\'.$name);
+    }
+
+    /**
+     * kind: report: facts of a relation ("metas", or "visitSchedules.categoryBk" from the detail model).
+     *
+     * @return array{model: string, table: string, type: string, many: bool, foreign_key: string|null, local_key: string|null}
+     */
+    public function relation(string $key): array
+    {
+        /** @var array<string, array{model: string, table: string, type: string, many: bool, foreign_key: string|null, local_key: string|null}> $relations */
+        $relations = $this->report['relations'] ?? [];
+
+        return $relations[$key] ?? throw new \LogicException("No facts for relation {$key}");
+    }
+
+    /** @return array{table: string, key: string, factory: bool} */
+    public function table(string $class): array
+    {
+        /** @var array<string, array{table: string, key: string, factory: bool}> $tables */
+        $tables = $this->report['tables'] ?? [];
+
+        return $tables[$class] ?? throw new \LogicException("No facts for model {$class}");
+    }
 
     public function model(): string
     {
@@ -37,7 +76,7 @@ final class Context
 
     public function controller(): string
     {
-        return "{$this->spec->model}Controller";
+        return $this->base().'Controller';
     }
 
     public function requestNamespace(): string
@@ -52,12 +91,12 @@ final class Context
 
     public function policy(): string
     {
-        return "{$this->spec->model}Policy";
+        return $this->base().'Policy';
     }
 
     public function provider(): string
     {
-        return "{$this->spec->model}ServiceProvider";
+        return $this->base().'ServiceProvider';
     }
 
     /** Approval listener class (workflow modules). */

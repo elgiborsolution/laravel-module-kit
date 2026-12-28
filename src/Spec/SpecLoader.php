@@ -65,12 +65,13 @@ final class SpecLoader
         }
 
         /** @var array<string, mixed> $data */
-        $errors = $this->semanticErrors($data);
+        $report = ($data['kind'] ?? 'crud') === 'report';
+        $errors = $report ? ReportSpecLoader::errors($data) : $this->semanticErrors($data);
         if ($errors !== []) {
             throw new SpecException($file, $errors);
         }
 
-        return $this->build($data);
+        return $report ? ReportSpecLoader::build($data) : $this->build($data);
     }
 
     /** /fields/6/lookup/model -> fields[6].lookup.model */
@@ -114,7 +115,8 @@ final class SpecLoader
         if (! is_array($value)) {
             return $value;
         }
-        if (array_is_list($value) && $key !== 'options' && ($value !== [] || ! in_array($key, ['label', 'lookup', 'number', 'workflow', 'lifecycle', 'on_approved', 'notifications', 'menu', 'approvers', 'provision_user'], true))) {
+        if (array_is_list($value) && $key !== 'options' && ($value !== [] || ! in_array($key, ['label', 'lookup', 'number', 'workflow', 'lifecycle', 'on_approved', 'notifications', 'menu', 'approvers', 'provision_user',
+            'period', 'scope', 'self', 'latest', 'aggregate', 'detail', 'children'], true))) {
             return array_map(fn ($v) => $this->toJson($v, ''), $value);
         }
         $object = new stdClass;
@@ -536,7 +538,7 @@ final class SpecLoader
     private const RESERVED_TABLE_PREFIXES = ['approval_', 'oauth_', 'elgibor_', 'telescope_', 'pulse_'];
 
     /** config/<name>.php and routes/<name>.php files of the framework and the packages (name = table, _ as -). */
-    private const RESERVED_CONFIG = ['app', 'auth', 'broadcasting', 'cache', 'cors', 'database', 'filesystems', 'hashing',
+    public const RESERVED_CONFIG = ['app', 'auth', 'broadcasting', 'cache', 'cors', 'database', 'filesystems', 'hashing',
         'logging', 'mail', 'queue', 'sanctum', 'passport', 'services', 'session', 'view', 'web', 'api', 'console', 'channels',
         'module-kit', 'approval-flow', 'authentication', 'attachments', 'elgibor'];
 

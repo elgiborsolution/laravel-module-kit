@@ -48,7 +48,14 @@ final class ModuleSpec
         public readonly array $notifications,
         public readonly bool $exportCsv,
         public readonly ?array $menu,
+        public readonly ?ReportSpec $report = null,
     ) {}
+
+    /** kind: report (read-only report over an existing model). */
+    public function isReport(): bool
+    {
+        return $this->report !== null;
+    }
 
     public function permission(string $action): string
     {
@@ -62,7 +69,10 @@ final class ModuleSpec
      */
     public function permissions(): array
     {
-        $actions = ['View', 'Create', 'Edit', 'Delete'];
+        $actions = $this->report !== null ? ['View'] : ['View', 'Create', 'Edit', 'Delete'];
+        if ($this->report?->self !== null) {
+            $actions[] = $this->report->self['permission'];
+        }
         if ($this->exportCsv) {
             $actions[] = 'Export';
         }
