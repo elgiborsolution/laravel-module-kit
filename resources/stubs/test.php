@@ -532,6 +532,18 @@ $n = $s->notifications;
 <?php endif; ?>
     }
 
+    public function test_the_apps_own_actor_names_resolver_wins(): void
+    {
+        ApprovalFlow::resolveActorNamesUsing($own = fn (array $ids): array => array_fill_keys($ids, 'From the app'));
+        try {
+            // Booting the module provider again (the app is booted: its booted() callback runs at once) keeps the app's resolver.
+            (new \<?= $c->namespace ?>\Providers\<?= $c->provider() ?>($this->app))->boot();
+            $this->assertSame($own, ApprovalFlow::actorNamesResolver());
+        } finally {
+            ApprovalFlow::resolveActorNamesUsing(null); // the next app boot registers the module default again
+        }
+    }
+
     public function test_approval_runs_every_stage_in_order(): void
     {
 <?php if ($s->provisionUser !== null): ?>

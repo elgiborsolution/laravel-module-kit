@@ -112,7 +112,7 @@ For a spec with model `Salesman` and table `salesmen`:
 | `app/Http/Resources/SalesmanResource.php` | Explicit JSON keys; lookups as `{id, label}`; attachment metadata; `lifecycle_actions` the user may take |
 | `app/Http/Controllers/SalesmanController.php` | `ApiResponse` everywhere: list (paginated, eager loads), show, store (short `DB::transaction(fn, 3)`, number last), update, delete, export (streamed CSV, `lazyById`), lookups, attachment URL, lifecycle transition + history |
 | `app/Policies/SalesmanPolicy.php` | Permission from `config('salesmen.permissions')` and, for a row, `TenantResolver::allows()` |
-| `app/Providers/SalesmanServiceProvider.php` | Policy, routes, attachment collection rules, `approvable_types` entry (tenant column), listener registration, default approver names for the timeline (one query on the auth user model; only when the app registered no `resolveActorNamesUsing`) |
+| `app/Providers/SalesmanServiceProvider.php` | Policy, routes, attachment collection rules, `approvable_types` entry (tenant column), listener registration, default approver names for the timeline (one query on the auth user model; only when `ApprovalFlow::actorNamesResolver()` is null after boot, so the app's own resolver wins) |
 | `routes/salesmen.php` | `PackageRoutes::api('salesmen')`, every route `->can(...)` |
 | `config/salesmen.php` | `routes`, `permissions`, `menu` |
 | `app/Notifications/Salesman/*.php` | Queued, after commit, scalars only, `->tenant()` on WhatsApp |

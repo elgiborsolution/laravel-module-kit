@@ -56,8 +56,7 @@ class <?= $c->provider() ?> extends ServiceProvider
         // Approver names in the approval timeline (one query), unless the app registered its own; after every
         // provider booted, so AppServiceProvider wins whatever the order.
         $this->app->booted(function () {
-            // shortcut: approval-flow 2.1 has no getter for this hook, so its static is read; use the getter once it ships one.
-            if ((new \ReflectionProperty(ApprovalFlow::class, 'actorNames'))->getValue() === null) {
+            if (ApprovalFlow::actorNamesResolver() === null) {
                 ApprovalFlow::resolveActorNamesUsing(fn (array $ids): array => <?= $c->userClass() ?>::query()->whereKey($ids)->pluck('name', 'id')->all());
             }
         });
