@@ -16,6 +16,26 @@ if ($s->attachments !== []) {
     $uses[] = 'ElgiborSolution\\Attachments\\Testing\\AttachmentsFake';
     $uses[] = 'Illuminate\\Http\\UploadedFile';
 }
+$wf = $s->workflow;
+$events = $c->approvalEvents();
+$superiorStage = $wf !== null && in_array('requester_superior', array_column($wf['stages'], 'approvers'), true);
+if ($wf !== null) {
+    array_push($uses, 'ESolution\\ApprovalFlow\\ApprovalFlow', 'ESolution\\ApprovalFlow\\Models\\ApprovalInstance',
+        'ESolution\\ApprovalFlow\\Models\\ApprovalTask', 'Database\\Seeders\\'.$c->seeder());
+    if ($s->notifications !== []) {
+        $uses[] = 'Illuminate\\Support\\Facades\\Notification';
+        foreach (array_keys($s->notifications) as $event) {
+            $uses[] = $c->namespace.'\\Notifications\\'.$m.'\\'.$m.ucfirst($event);
+        }
+    }
+    if ($s->provisionUser !== null) {
+        $uses[] = 'ElgiborSolution\\Authentication\\Testing\\UserProvisionerFake';
+    }
+    if (isset($events['ApprovalCompleted'])) {
+        $uses[] = 'ESolution\\ApprovalFlow\\Events\\ApprovalCompleted';
+        $uses[] = $c->namespace.'\\Listeners\\'.$c->listener();
+    }
+}
 $fillable = array_map(fn ($f) => $f->name, $s->fields);
 $required = array_map(fn ($f) => $f->name, $s->fieldsWhere(fn ($f) => $f->required()));
 $requiredFiles = array_values(array_filter($s->attachments, fn ($a) => $a->required));
@@ -53,11 +73,38 @@ class <?= $m ?>Test extends TestCase
 <?php if ($s->attachments !== []): ?>
 
     private AttachmentsFake $files;
+<?php endif; ?>
+<?php if ($s->provisionUser !== null): ?>
+
+    private UserProvisionerFake $provisioner;
+<?php endif; ?>
+<?php if ($superiorStage): ?>
+
+    /** Returned by the requester_superior resolver registered in setUp(). */
+    private ?<?= $u ?> $superior = null;
+<?php endif; ?>
+<?php if ($s->attachments !== [] || $wf !== null): ?>
 
     protected function setUp(): void
     {
         parent::setUp();
+<?php if ($s->attachments !== []): ?>
         $this->files = AttachmentsFake::fake();
+<?php endif; ?>
+<?php if ($wf !== null): ?>
+        // Approval events reach the listener right after commit (production: outbox worker or this same setting).
+        config(['approval-flow.events.sync' => true]);
+        $this->seed(<?= $c->seeder() ?>::class);
+<?php if ($superiorStage): ?>
+        ApprovalFlow::resolveSuperiorUsing(fn (): mixed => $this->superior?->getKey());
+<?php endif; ?>
+<?php if ($s->notifications !== []): ?>
+        Notification::fake();
+<?php endif; ?>
+<?php if ($s->provisionUser !== null): ?>
+        $this->provisioner = UserProvisionerFake::fake();
+<?php endif; ?>
+<?php endif; ?>
     }
 <?php endif; ?>
 
@@ -76,6 +123,9 @@ class <?= $m ?>Test extends TestCase
         $this->send($nobody, 'GET', $this->uri($row))->assertForbidden();
         $this->send($nobody, 'PUT', $this->uri($row), $this->payload())->assertForbidden();
         $this->send($nobody, 'DELETE', $this->uri($row))->assertForbidden();
+<?php if ($wf !== null): ?>
+        $this->send($nobody, 'POST', $this->uri($row).'/submit')->assertForbidden();
+<?php endif; ?>
 <?php if ($s->exportCsv): ?>
         $this->send($nobody, 'GET', self::URI.'/export')->assertForbidden();
 <?php endif; ?>
@@ -106,6 +156,9 @@ class <?= $m ?>Test extends TestCase
         $this->send($stranger, 'GET', $this->uri($row))->assertNotFound();
         $this->send($stranger, 'PUT', $this->uri($row), $this->payload('2'))->assertNotFound();
         $this->send($stranger, 'DELETE', $this->uri($row))->assertNotFound();
+<?php if ($wf !== null): ?>
+        $this->send($stranger, 'POST', $this->uri($row).'/submit')->assertNotFound();
+<?php endif; ?>
 <?php foreach ($s->attachments as $a): ?>
         $this->send($stranger, 'GET', $this->uri($row).'/attachments/<?= $a->name ?>')->assertNotFound();
 <?php break; endforeach; ?>
@@ -409,11 +462,235 @@ $tr = array_values(array_filter($lc['transitions'], fn ($t) => in_array($lc['ini
         $this->send($viewer, 'GET', $url)->assertOk();
 
         // Replacing a file on update keeps one file per type.
+<?php if ($wf !== null && $wf['submit_on_create']): ?>
+        $row->forceFill(['approval_status' => 'draft'])->saveQuietly(); // edits are refused while awaiting approval
+<?php endif; ?>
         $this->send($this->actor(['edit']), 'PUT', $this->uri($row), $this->payload('1', ['attachments' => [<?= Php::str($a->name) ?> => <?= Code::fakeUpload($a) ?>]]))->assertOk();
         $this->assertCount(1, $row->attachments(<?= Php::str($c->collection($a->name)) ?>)->get());
     }
 <?php endif; ?>
 
+<?php if ($wf !== null): ?>
+<?php
+$stages = $wf['stages'];
+$perm = fn (array $stage): string => Illuminate\Support\Str::snake($stage['permission']);
+$checklist = fn (array $stage): string => Php::arr(array_fill_keys($stage['checklist'], ['valid' => true]));
+$first = $stages[0];
+$onApproved = $s->number !== null && ! $s->numberOnCreate();
+$n = $s->notifications;
+?>
+    public function test_<?= $wf['submit_on_create'] ? 'create_submits_the_row' : 'submit_sends_the_row' ?>_for_approval(): void
+    {
+        $approvers = $this->approvers();
+        $requester = $this->actor(['create', 'edit']);
+<?php if ($wf['submit_on_create']): ?>
+        $res = $this->send($requester, 'POST', self::URI, $this->payload())->assertCreated()->assertJsonPath('data.approval_status', 'pending_approval');
+        $row = <?= $m ?>::query()->findOrFail((int) $res->json('data.id'));
+<?php else: ?>
+        $res = $this->send($requester, 'POST', self::URI, $this->payload())->assertCreated()->assertJsonPath('data.approval_status', 'draft');
+        $row = <?= $m ?>::query()->findOrFail((int) $res->json('data.id'));
+        $this->send($requester, 'POST', $this->uri($row).'/submit')->assertOk()->assertJsonPath('data.approval_status', 'pending_approval');
+<?php endif; ?>
+
+        $this->task($row, $approvers[0]); // the first stage's approver has the task
+<?php if ($s->lifecycle !== null): ?>
+        $this->assertNull($row-><?= $s->lifecycle['field'] ?>); // starts on approval
+<?php endif; ?>
+<?php if ($onApproved): ?>
+        $this->assertNull($row-><?= $s->number['field'] ?>); // numbered on approval
+<?php endif; ?>
+<?php if (isset($n['submitted'])): ?>
+        Notification::assertSentTo($approvers[0], <?= $m ?>Submitted::class);
+<?php endif; ?>
+        $this->send($requester, 'POST', $this->uri($row).'/submit')->assertStatus(409); // one open request per row
+    }
+
+    public function test_approval_runs_every_stage_in_order(): void
+    {
+        $approvers = $this->approvers();
+        $requester = $this->actor(['create', 'edit']);
+        $row = $this->created($requester);
+
+<?php foreach ($stages as $i => $stage): ?>
+        $task = $this->task($row, $approvers[<?= $i ?>]);
+<?php if ($stage['checklist'] !== []): ?>
+        $this->approval($approvers[<?= $i ?>], $task->instance_id.'/approve', ['task_id' => $task->id])->assertUnprocessable(); // checklist required
+<?php endif; ?>
+        $this->approval($approvers[<?= $i ?>], $task->instance_id.'/approve', ['task_id' => $task->id<?= $stage['checklist'] !== [] ? ", 'checklist' => ".$checklist($stage) : '' ?>])->assertOk();
+<?php endforeach; ?>
+
+        $row->refresh();
+        $this->assertSame('approved', $row->approval_status);
+<?php if ($s->lifecycle !== null): ?>
+        $this->assertSame(<?= Php::str($s->lifecycle['initial']) ?>, $row-><?= $s->lifecycle['field'] ?>);
+<?php endif; ?>
+<?php if ($onApproved): ?>
+        $this->assertMatchesRegularExpression(<?= Php::str(Code::numberRegex($s->number['format'])) ?>, (string) $row-><?= $s->number['field'] ?>);
+<?php endif; ?>
+<?php if ($s->provisionUser !== null): ?>
+        $this->provisioner->assertProvisionedFor($row);
+<?php endif; ?>
+<?php if (isset($n['approved'])): ?>
+        Notification::assertSentTo($requester, <?= $m ?>Approved::class);
+<?php endif; ?>
+    }
+
+    public function test_rejection_<?= $first['reason_required_on_reject'] ? 'needs_a_reason_and_' : '' ?>allows_a_new_submit(): void
+    {
+        $approvers = $this->approvers();
+        $requester = $this->actor(['create', 'edit']);
+        $row = $this->created($requester);
+        $task = $this->task($row, $approvers[0]);
+
+<?php if ($first['reason_required_on_reject']): ?>
+        $this->approval($approvers[0], $task->instance_id.'/reject', ['task_id' => $task->id])->assertUnprocessable();
+<?php endif; ?>
+        $this->approval($approvers[0], $task->instance_id.'/reject', ['task_id' => $task->id, 'reason' => 'Data does not match'])->assertOk();
+        $this->assertSame('rejected', $row->refresh()->approval_status);
+<?php if (isset($n['rejected'])): ?>
+        Notification::assertSentTo($requester, <?= $m ?>Rejected::class, fn (<?= $m ?>Rejected $n): bool => $n->reason === 'Data does not match');
+<?php endif; ?>
+
+        $this->send($requester, 'PUT', $this->uri($row), $this->payload())->assertOk();
+        $this->send($requester, 'POST', $this->uri($row).'/submit')->assertOk()->assertJsonPath('data.approval_status', 'pending_approval');
+        $this->task($row, $approvers[0]); // a new request starts at the first stage
+    }
+<?php if ($first['allow_return']): ?>
+
+    public function test_return_for_revision_then_resubmit(): void
+    {
+        $approvers = $this->approvers();
+        $requester = $this->actor(['create', 'edit']);
+        $row = $this->created($requester);
+        $task = $this->task($row, $approvers[0]);
+
+<?php if ($first['reason_required_on_return']): ?>
+        $this->approval($approvers[0], $task->instance_id.'/return', ['task_id' => $task->id])->assertUnprocessable();
+<?php endif; ?>
+        $this->approval($approvers[0], $task->instance_id.'/return', ['task_id' => $task->id, 'reason' => 'Photo is blurred'])->assertOk();
+        $this->assertSame('returned', $row->refresh()->approval_status);
+<?php if (isset($n['returned'])): ?>
+        Notification::assertSentTo($requester, <?= $m ?>Returned::class, fn (<?= $m ?>Returned $n): bool => $n->reason === 'Photo is blurred');
+<?php endif; ?>
+
+        $this->send($requester, 'PUT', $this->uri($row), $this->payload())->assertOk(); // the requester fixes the row
+        $this->send($requester, 'POST', $this->uri($row).'/submit')->assertStatus(409); // a returned request is resubmitted
+        $this->approval($requester, $task->instance_id.'/resubmit')->assertOk();
+        $this->assertSame('pending_approval', $row->refresh()->approval_status);
+        $this->task($row, $approvers[0]);
+    }
+<?php endif; ?>
+
+    public function test_rows_awaiting_approval_cannot_be_changed_or_deleted(): void
+    {
+        $this->approvers();
+        $requester = $this->actor(['create', 'edit', 'delete']);
+        $row = $this->created($requester);
+
+        $this->send($requester, 'PUT', $this->uri($row), $this->payload())->assertStatus(409);
+        $this->send($requester, 'DELETE', $this->uri($row))->assertStatus(409);
+        $this->assertModelExists($row);
+    }
+<?php if (isset($events['ApprovalCompleted']) && ($onApproved || $s->lifecycle !== null)): ?>
+
+    public function test_completed_event_is_applied_once<?= $s->tenant ? '_and_only_in_its_tenant' : '' ?>(): void
+    {
+        $row = <?= $m ?>::factory()->create(['approval_status' => 'approved'<?= $s->lifecycle !== null ? ', '.Php::str($s->lifecycle['field']).' => null' : '' ?>]);
+        $listener = app(<?= $c->listener() ?>::class);
+        $event = fn (?string $tenant): ApprovalCompleted => new ApprovalCompleted('instance-1', $row->getMorphClass(), (string) $row->id, 'approved', null, $tenant);
+<?php if ($s->tenant): ?>
+
+        $listener->completed($event('2')); // another tenant's event never touches the row
+<?php if ($s->lifecycle !== null): ?>
+        $this->assertNull($row->refresh()-><?= $s->lifecycle['field'] ?>);
+<?php endif; ?>
+<?php if ($onApproved): ?>
+        $this->assertNull($row->refresh()-><?= $s->number['field'] ?>);
+<?php endif; ?>
+<?php endif; ?>
+
+        $listener->completed($event(<?= $s->tenant ? "'1'" : 'null' ?>));
+<?php if ($onApproved): ?>
+        $number = $row->refresh()-><?= $s->number['field'] ?>;
+<?php endif; ?>
+        $listener->completed($event(<?= $s->tenant ? "'1'" : 'null' ?>)); // redelivered (outbox: at least once)
+        $row->refresh();
+<?php if ($s->lifecycle !== null): ?>
+        $this->assertSame(<?= Php::str($s->lifecycle['initial']) ?>, $row-><?= $s->lifecycle['field'] ?>);
+        $this->assertSame(1, $row->lifecycleHistory()->count());
+<?php endif; ?>
+<?php if ($onApproved): ?>
+        $this->assertNotNull($number);
+        $this->assertSame($number, $row-><?= $s->number['field'] ?>);
+<?php endif; ?>
+    }
+<?php endif; ?>
+
+    /**
+     * One approver per stage, in stage order (holders of the stage permission; requester_superior stages: $this->superior).
+     *
+     * @return array{<?= implode(', ', array_fill(0, count($stages), $u)) ?>}
+     */
+    private function approvers(): array
+    {
+<?php
+$superiorPerms = [];
+foreach ($stages as $stage) {
+    if ($stage['approvers'] === 'requester_superior') {
+        $superiorPerms[] = $perm($stage);
+    }
+}
+?>
+<?php if ($superiorPerms !== []): ?>
+        $superior = $this->superior = $this->actor(<?= Php::arr(array_values(array_unique($superiorPerms))) ?>);
+<?php endif; ?>
+<?php foreach ($stages as $i => $stage): ?>
+<?php if ($stage['approvers'] !== 'requester_superior'): ?>
+        $stage<?= $i ?> = $this->actor([<?= Php::str($perm($stage)) ?>]);
+<?php endif; ?>
+<?php endforeach; ?>
+
+        return [<?= implode(', ', array_map(fn ($i) => $stages[$i]['approvers'] === 'requester_superior' ? '$superior' : '$stage'.$i, array_keys($stages))) ?>];
+    }
+
+    /** A row created (and submitted) by $requester through the API. */
+    private function created(<?= $u ?> $requester): <?= $m ?>
+
+    {
+        $id = (int) $this->send($requester, 'POST', self::URI, $this->payload())->assertCreated()->json('data.id');
+<?php if (! $wf['submit_on_create']): ?>
+        $this->send($requester, 'POST', self::URI.'/'.$id.'/submit')->assertOk();
+<?php endif; ?>
+
+        return <?= $m ?>::query()->findOrFail($id);
+    }
+
+    /** The approver's pending task on the row's open request. */
+    private function task(<?= $m ?> $row, <?= $u ?> $approver): ApprovalTask
+    {
+        $instance = ApprovalInstance::query()->where('approvable_type', $row->getMorphClass())->where('approvable_id', (string) $row->id)
+            ->whereIn('state', ['pending', 'returned'])->firstOrFail();
+        $task = ApprovalTask::query()->where('instance_id', $instance->id)->where('assignee_type', 'user')
+            ->where('assignee_id', (string) $approver->getKey())->where('state', 'pending')->first();
+        $this->assertInstanceOf(ApprovalTask::class, $task, 'the approver has no pending task');
+
+        return $task;
+    }
+
+    /**
+     * POST /api/approval/{path} as $user (JSON: checklist values are booleans).
+     *
+     * @param  array<string, mixed>  $body
+     * @return TestResponse<Response>
+     */
+    private function approval(<?= $u ?> $user, string $path, array $body = []): TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->json('POST', '/api/approval/'.$path, $body, $this->bearer($user));
+    }
+
+<?php endif; ?>
     /** @param  list<string>  $actions  keys of config('<?= $s->key() ?>.permissions') */
     private function actor(array $actions, string $tenant = '1'): <?= $u ?>
 

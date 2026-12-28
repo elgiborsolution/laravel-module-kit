@@ -57,6 +57,14 @@ final class ModuleGenerator
                 $this->renderer->render('migration-notifications', $vars));
         }
 
+        if ($s->workflow !== null) {
+            $files[] = new GeneratedFile("{$this->paths['database']}/seeders/{$c->seeder()}.php", $this->renderer->render('seeder-workflow', $vars));
+            $files[] = new GeneratedFile("{$app}/Providers/{$c->approvalProvider()}.php", $this->renderer->render('provider-approval', $vars));
+            if ($c->approvalEvents() !== []) {
+                $files[] = new GeneratedFile("{$app}/Listeners/{$c->listener()}.php", $this->renderer->render('listener', $vars));
+            }
+        }
+
         $files[] = new GeneratedFile("{$this->paths['tests']}/{$m}Test.php", $this->renderer->render('test', $vars));
         $files[] = new GeneratedFile("{$this->paths['docs']}/{$s->key()}.json", OpenApi::fragment($c));
 

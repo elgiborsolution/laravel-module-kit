@@ -26,7 +26,10 @@ if ($s->lifecycle !== null) {
     $uses[] = 'ElgiborSolution\\Support\\Lifecycle\\HasLifecycle';
     $uses[] = 'ElgiborSolution\\Support\\Lifecycle\\Lifecycle';
 }
-$traits = array_merge($s->attachments !== [] ? ['HasAttachments'] : [], ['HasFactory'], $s->lifecycle !== null ? ['HasLifecycle'] : []);
+if ($s->workflow !== null) {
+    $uses[] = 'ESolution\\ApprovalFlow\\Traits\\HasApprovalFlow';
+}
+$traits = array_merge($s->workflow !== null ? ['HasApprovalFlow'] : [], $s->attachments !== [] ? ['HasAttachments'] : [], ['HasFactory'], $s->lifecycle !== null ? ['HasLifecycle'] : []);
 $lifecycleBlock = null;
 if ($s->lifecycle !== null) {
     $lifecycleBlock = ['field' => $s->lifecycle['field'], 'initial' => $s->lifecycle['initial'], 'transitions' => array_map(
@@ -93,6 +96,13 @@ class <?= $s->model ?> extends Model
 
 <?php endif; ?>
 <?php endforeach; ?>
+<?php if ($s->workflow !== null): ?>
+    /** approval-flow module (workflow slug) and approvable_types alias, e.g. GET /api/approval/subjects/<?= $s->alias() ?>/{id}. */
+    public const APPROVAL_MODULE = <?= Php::str($s->key()) ?>;
+
+    public const APPROVAL_TYPE = <?= Php::str($s->alias()) ?>;
+
+<?php endif; ?>
 <?php if ($s->lifecycle !== null): ?>
     /** Lifecycle states of <?= $s->lifecycle['field'] ?>. */
     public const STATES = <?= Php::arr($s->lifecycle['states']) ?>;

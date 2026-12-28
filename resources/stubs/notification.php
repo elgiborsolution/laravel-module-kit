@@ -43,7 +43,7 @@ class <?= $class ?> extends Notification implements ShouldQueue
     use Queueable;
 
     public function __construct(
-        public readonly int $id,
+        public readonly int $recordId, // not $id: Notification::$id is the notification's own uuid
         public readonly string $reference,
         public readonly ?string $tenant = null,
         public readonly ?string $reason = null,
@@ -62,7 +62,7 @@ class <?= $class ?> extends Notification implements ShouldQueue
     {
         return [
             'type' => <?= Php::str($s->key().'.'.$event) ?>,
-            'id' => $this->id,
+            'id' => $this->recordId,
             'reference' => $this->reference,
             'reason' => $this->reason,
             'message' => $this->message(),

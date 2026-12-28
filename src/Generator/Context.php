@@ -60,6 +60,68 @@ final class Context
         return "{$this->spec->model}ServiceProvider";
     }
 
+    /** Approval listener class (workflow modules). */
+    public function listener(): string
+    {
+        return $this->spec->model.'ApprovalListener';
+    }
+
+    /** Workflow seeder class (workflow modules). */
+    public function seeder(): string
+    {
+        return $this->spec->model.'WorkflowSeeder';
+    }
+
+    /**
+     * approval-flow events the module listens to: event class (ESolution\ApprovalFlow\Events\...) => listener method.
+     *
+     * @return array<string, string>
+     */
+    public function approvalEvents(): array
+    {
+        $s = $this->spec;
+        if ($s->workflow === null) {
+            return [];
+        }
+        $events = [];
+        if (isset($s->notifications['submitted'])) {
+            // New tasks: first stage, next stage, or the stage a returned request restarts at.
+            $events += ['ApprovalSubmitted' => 'notifyApprovers', 'ApprovalStepAdvanced' => 'notifyApprovers', 'ApprovalResubmitted' => 'notifyApprovers'];
+        }
+        if (($s->number !== null && ! $s->numberOnCreate()) || $s->lifecycle !== null || $s->provisionUser !== null || isset($s->notifications['approved'])) {
+            $events['ApprovalCompleted'] = 'completed';
+        }
+        if (isset($s->notifications['rejected'])) {
+            $events['ApprovalRejected'] = 'rejected';
+        }
+        if (isset($s->notifications['returned'])) {
+            $events['ApprovalReturned'] = 'returned';
+        }
+
+        return $events;
+    }
+
+    /** Shared approval-flow resolvers, generated once for every workflow module. */
+    public function approvalProvider(): string
+    {
+        return 'ApprovalResolversServiceProvider';
+    }
+
+    /**
+     * Providers to register in bootstrap/providers.php.
+     *
+     * @return list<string>
+     */
+    public function providers(): array
+    {
+        $providers = [$this->namespace.'\\Providers\\'.$this->provider()];
+        if ($this->spec->workflow !== null) {
+            $providers[] = $this->namespace.'\\Providers\\'.$this->approvalProvider();
+        }
+
+        return $providers;
+    }
+
     public function factory(): string
     {
         return "{$this->spec->model}Factory";

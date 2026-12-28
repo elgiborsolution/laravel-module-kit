@@ -14,7 +14,12 @@ cp "$KIT"/tests/Fixtures/specs/*.yaml "$APP/modules/"
 cd "$APP"
 # Package versions the generated code targets (newer than the starter's constraints). Unreleased siblings use a
 # VCS repository entry on their branch until the coordinator tags them.
-SIBLINGS=("elgibor-solution/laravel-support:^1.3")
+SIBLINGS=(
+  "elgibor-solution/laravel-support:^1.3"
+  "elgibor-solution/laravel-authentication:^3.2"
+  "e-solution/laravel-approval-flow:dev-feat/2.1-registration-workflows as 2.1.0" # E1, unreleased (PR #10)
+)
+composer config repositories.approval-flow '{"type": "vcs", "url": "https://github.com/elgiborsolution/laravel-approval-flow"}'
 
 composer config repositories.module-kit "{\"type\": \"path\", \"url\": \"$KIT\", \"options\": {\"symlink\": false}}"
 composer require --no-interaction --no-update "${SIBLINGS[@]}"

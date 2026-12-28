@@ -16,3 +16,9 @@ All notable changes to this project are documented here. Format: [Keep a Changel
   (`ApiResponse`, `Sequence` numbering, streamed CSV export, lookup options, signed attachment URLs, lifecycle
   transitions/history), policy, routes (`PackageRoutes`), config (routes, permissions, menu), queued notifications,
   feature tests, OpenAPI fragment.
+- Workflow (approval-flow 2.1): `HasApprovalFlow`, submit on create or `POST /{id}/submit`, edit/delete guards
+  while awaiting approval, `approvable_types` registration, workflow seeder with stage options, approval listener
+  (lifecycle start, `on: approved` number, notifications), shared indexed `permission` approver resolver, workflow
+  feature tests (stages in order, checklist, reject with reason, return/resubmit, idempotent completion).
+- `on_approved.provision_user` (laravel-authentication 3.2): `UserProvisioner::provisionFor()` in the completion
+  transaction; `match` / `force_link`; privileged user columns refused by the loader.

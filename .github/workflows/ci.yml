@@ -95,4 +95,4 @@ jobs:
         run: bash kit/fixture/setup.sh app kit
       - name: Generate, re-run (must be a no-op), app test suite, PHPStan level 8
         working-directory: app
-        run: bash ../kit/fixture/run.sh modules/product.yaml modules/salesman-basic.yaml
+        run: bash ../kit/fixture/run.sh modules/product.yaml modules/salesman-basic.yaml modules/salesman.yaml

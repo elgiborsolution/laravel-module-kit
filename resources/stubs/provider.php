@@ -6,6 +6,15 @@ use ElgiborSolution\ModuleKit\Generator\Php;
 /** @var ElgiborSolution\ModuleKit\Generator\Context $c */
 $ns = $c->namespace.'\\Providers';
 $uses = [$c->modelFqcn(), $c->namespace.'\\Policies\\'.$c->policy(), 'Illuminate\\Support\\Facades\\Gate', 'Illuminate\\Support\\ServiceProvider'];
+if ($s->workflow !== null) {
+    $uses[] = 'Illuminate\\Support\\Facades\\Event';
+    foreach (array_keys($c->approvalEvents()) as $event) {
+        $uses[] = 'ESolution\\ApprovalFlow\\Events\\'.$event;
+    }
+    if ($c->approvalEvents() !== []) {
+        $uses[] = $c->namespace.'\\Listeners\\'.$c->listener();
+    }
+}
 $collections = [];
 foreach ($s->attachments as $a) {
     $collections[$c->collection($a->name)] = ['mimes' => $a->mimeTypes(), 'max_size' => $a->maxKb * 1024, 'max_files' => 1];
@@ -19,7 +28,7 @@ namespace <?= $ns ?>;
 
 
 /**
- * Wires the <?= Php::comment($s->plural) ?> module: policy, routes<?= $collections !== [] ? ', attachment collection rules' : '' ?>. Registered in bootstrap/providers.php.
+ * Wires the <?= Php::comment($s->plural) ?> module: policy, routes<?= $collections !== [] ? ', attachment collection rules' : '' ?><?= $s->workflow !== null ? ', approval-flow type + listeners' : '' ?>. Registered in bootstrap/providers.php.
  * <?= $c->header() ?>
 
  */
@@ -34,6 +43,16 @@ class <?= $c->provider() ?> extends ServiceProvider
 
         // laravel-attachments rules per attachment type (content-sniffed); entries in config/attachments.php win.
         config(['attachments.collections' => (array) config('attachments.collections', []) + <?= Php::block($collections, 8) ?>]);
+<?php endif; ?>
+<?php if ($s->workflow !== null): ?>
+
+        // approval-flow only loads and writes registered types; a submit for another tenant's row is a 404.
+        config(['approval-flow.approvable_types' => (array) config('approval-flow.approvable_types', []) + [
+            <?= $s->model ?>::APPROVAL_TYPE => ['model' => <?= $s->model ?>::class, <?= $s->tenant ? "'tenant_column' => 'tenant_id'" : "'tenant_scoped' => false" ?>],
+        ]]);
+<?php foreach ($c->approvalEvents() as $event => $method): ?>
+        Event::listen(<?= $event ?>::class, [<?= $c->listener() ?>::class, <?= Php::str($method) ?>]);
+<?php endforeach; ?>
 <?php endif; ?>
     }
 }

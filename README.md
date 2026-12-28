@@ -31,7 +31,7 @@ The target app is a Laravel 12/13 app started from `laravel-starter` (PHP ^8.3).
 | anything | `elgibor-solution/laravel-support` ^1.2, `laravel-authentication` ^3.1 (permissions, menu, `api` guard) |
 | `attachments` | `elgibor-solution/laravel-attachments` ^1.0 and the starter's `attachments.view` Gate (`AppServiceProvider`) |
 | `lifecycle`, `region` with parent checks | `elgibor-solution/laravel-support` ^1.3 (`HasLifecycle`, `IndonesianRegionCode`) |
-| `workflow` | `e-solution/laravel-approval-flow` ^2.1 |
+| `workflow` | `e-solution/laravel-approval-flow` ^2.1 with `default_status_field` = `approval_status` (laravel-starter's `config/approval-flow.php`) |
 | `on_approved.provision_user` | `elgibor-solution/laravel-authentication` ^3.2 (`UserProvisioner`) |
 | `notifications` channels `whatsapp` / `esolution-email` | `laravel-whatsapp-meta` ^3.1 / `laravel-email` ^3.1 |
 
@@ -84,7 +84,7 @@ Baru"): `tests/Fixtures/specs/salesman.yaml`.
 | `attachments[]` | `name`, `label`, `required` (on create), `mimes` (`jpg jpeg png webp pdf`), `max_kb` |
 | `workflow` | approval-flow 2.1: `submit_on_create`, `max_resubmits`, `stages[]` {`key`, `label`, `permission` (Action segment), `approvers.type` (`permission`\|`requester_superior`), `checklist` (field/attachment names), `reason_required_on_reject`, `reason_required_on_return`, `allow_return`} |
 | `lifecycle` | support `HasLifecycle`: `field`, `initial`, `transitions[]` {`action`, `from[]`, `to`, `reason_required`}. Without a workflow it starts on create, with one on approval |
-| `on_approved.provision_user` | auth 3.2 `UserProvisioner`: `username`, `name`, `email` (field names), `roles` (exactly one role name), `activation_channels`, `force_link` (bool, passed as `forceLink`). The three name fields cannot be privileged user columns (`id`, `roles_id`, `uuid`, `tenant_id`, `is_admin`, `email_verified_at`, `two_factor_*`, `password*`, `remember_token`) |
+| `on_approved.provision_user` | auth 3.2 `UserProvisioner`: `username`, `name`, `email` (field names), `roles` (exactly one role name), `activation_channels` (`mail`, `whatsapp`, `esolution-email`), `match` (`username` or `email`: link a still-pending user with that identifier and the same role instead of a 409), `force_link` (bool, needs `match`, passed as `forceLink`). The three name fields cannot be privileged user columns (`id`, `roles_id`, `uuid`, `tenant_id`, `is_admin`, `email_verified_at`, `two_factor_*`, `password*`, `remember_token`) |
 | `notifications` | `submitted\|approved\|rejected\|returned`: {`to`: `approvers` (submitted only) \| `requester`, `channels` (`database whatsapp esolution-email`), `template` (WhatsApp template, default `<table>_<event>`)} |
 | `export` | `[csv]`: streamed CSV of the filtered list |
 | `menu` | `parent` (menu key or label, normalised: `Team` -> `team`), `label`, `icon`, `order` |
@@ -102,16 +102,19 @@ For a spec with model `Salesman` and table `salesmen`:
 | File | What it does |
 |---|---|
 | `database/migrations/*_create_salesmen_table.php` | Rerun-safe (`hasTable`), indexes for tenant + every filter/sort/unique column, `unique(tenant_id, x)`, foreign keys to lookups (`restrictOnDelete`) |
-| `app/Models/Salesman.php` | `$fillable` = spec fields only, casts, `belongsTo` lookups, `HasAttachments`, `HasLifecycle` + `lifecycle()`, `forTenant()` scope, tenant-scoped route binding |
+| `app/Models/Salesman.php` | `$fillable` = spec fields only, casts, `belongsTo` lookups, `HasAttachments`, `HasLifecycle` + `lifecycle()`, `HasApprovalFlow` + `APPROVAL_MODULE` / `APPROVAL_TYPE`, `forTenant()` scope, tenant-scoped route binding |
 | `database/factories/SalesmanFactory.php` | Valid rows, lookups created in the same tenant/parent |
 | `app/Http/Requests/Salesman/{Index,Store,Update,Transition}SalesmanRequest.php` | Allow-listed filter/sort/search/per_page; tenant-scoped `unique`/`exists`; `depends_on` child-belongs-to-parent check; phone normalisation; region rule; file rules |
 | `app/Http/Resources/SalesmanResource.php` | Explicit JSON keys; lookups as `{id, label}`; attachment metadata; `lifecycle_actions` the user may take |
 | `app/Http/Controllers/SalesmanController.php` | `ApiResponse` everywhere: list (paginated, eager loads), show, store (short `DB::transaction(fn, 3)`, number last), update, delete, export (streamed CSV, `lazyById`), lookups, attachment URL, lifecycle transition + history |
 | `app/Policies/SalesmanPolicy.php` | Permission from `config('salesmen.permissions')` and, for a row, `TenantResolver::allows()` |
-| `app/Providers/SalesmanServiceProvider.php` | Policy, routes, attachment collection rules |
+| `app/Providers/SalesmanServiceProvider.php` | Policy, routes, attachment collection rules, `approvable_types` entry (tenant column), listener registration |
 | `routes/salesmen.php` | `PackageRoutes::api('salesmen')`, every route `->can(...)` |
 | `config/salesmen.php` | `routes`, `permissions`, `menu` |
 | `app/Notifications/Salesman/*.php` | Queued, after commit, scalars only, `->tenant()` on WhatsApp |
+| `app/Listeners/SalesmanApprovalListener.php` | approval-flow events of this model and tenant only: on completion (one `DB::transaction(fn, 3)`, row-locked, each step skipped when already done) start the lifecycle (`Lifecycle::asSystem`), `UserProvisioner::provisionFor()`, assign an `on: approved` number last; notify approvers (new tasks) and the requester (approved/rejected/returned with the reason) |
+| `database/seeders/SalesmanWorkflowSeeder.php` | The system-level workflow (slug = `Salesman::APPROVAL_MODULE`) with one step per stage and its options (key, label, 3-segment permission, checklist, return/reason flags). Leaves an existing workflow with that slug alone |
+| `app/Providers/ApprovalResolversServiceProvider.php` | Written once for all modules: `permission` approvers from one indexed join over the auth role/permission tables (approval-flow's default asks the Gate per tenant user), actor names for the timeline |
 | `tests/Feature/Modules/SalesmanTest.php` | See [Testing](#testing) |
 | `docs/openapi/salesmen.json` | OpenAPI 3.1 fragment with `x-permission` per operation |
 
@@ -126,6 +129,15 @@ HTTP contract (prefix `config('salesmen.routes.prefix')`, default `api/salesmen`
 | `GET /lookups/{field}?search=&parent=` -> `[{value, label}]`, max 50 | View, Create or Edit |
 | `GET /{id}/attachments/{name}` -> `{url, expires_at}` | View (the download re-checks tenant + `attachments.view`) |
 | `POST /{id}/transitions` `{action, reason}`, `GET /{id}/transitions` (history) | View + the action's own permission |
+| `POST /{id}/submit` (workflow; status `draft`, `rejected` or `cancelled`, else 409) | Edit + same tenant |
+
+With a workflow, `submit_on_create` submits inside the create transaction (`approval_status` `pending_approval`).
+Approve, reject, return, resubmit and the timeline are approval-flow's own routes: `POST /api/approval/{instance}/
+{approve,reject,return,resubmit}` (`task_id`, `reason`, `checklist`) and `GET /api/approval/subjects/<model-kebab>/{id}`
+(`allowed_actions`, `task_id`). `PUT` is a 409 while the record awaits approval, `DELETE` while it awaits or passed
+approval. The lifecycle starts on approval. Approval events reach the listener through approval-flow's outbox: run
+`approval:process-outbox` on a schedule, or set `approval-flow.events.sync` to true. A `requester_superior` stage
+needs `ApprovalFlow::resolveSuperiorUsing()` in the app (the command reminds you).
 
 Successful responses always use the `ApiResponse` envelope (`{status, message, data, errors}`, plus `meta` on
 lists). Error bodies follow the app's `ELGIBOR_RESPONSE_ENVELOPE` switch, as on package routes.
@@ -170,7 +182,10 @@ statuses, `created_by` are ignored); number format and per-tenant series; 422 on
 per-tenant unique; lookups from another tenant or another parent are rejected; scoped lookup options;
 update/delete; list scoping, search, filter, sort and allow-list rejection; a query-count guard (the list runs
 the same number of queries for 2 and 8 rows); streamed CSV export with formula escaping; attachment downloads
-through the record policy; and lifecycle permission, reason, allowed-from and history.
+through the record policy; lifecycle permission, reason, allowed-from and history; and with a workflow: submit
+on create, every stage approved in order (required checklist), rejection with a reason then a new submit,
+return/resubmit, 409 on edits while awaiting approval, and a completed event applied once and only in its tenant
+(`UserProvisionerFake`, `Notification::fake()`, `approval-flow.events.sync`).
 
 CI (`generated` job) builds a laravel-starter app with `fixture/setup.sh` and runs `fixture/run.sh`. That
 generates the fixture specs, checks that a second run is a no-op, runs the generated tests on SQLite (envelope

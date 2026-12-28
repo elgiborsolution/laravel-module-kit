@@ -33,6 +33,10 @@ PackageRoutes::api(<?= Php::str($s->key()) ?>, function () {
         Route::get(<?= Php::str('{'.$p.'}') ?>, 'show')->name('show')->whereNumber(<?= Php::str($p) ?>)->can('view', <?= Php::str($p) ?>);
         Route::put(<?= Php::str('{'.$p.'}') ?>, 'update')->name('update')->whereNumber(<?= Php::str($p) ?>)->can('update', <?= Php::str($p) ?>);
         Route::delete(<?= Php::str('{'.$p.'}') ?>, 'destroy')->name('destroy')->whereNumber(<?= Php::str($p) ?>)->can('delete', <?= Php::str($p) ?>);
+<?php if ($s->workflow !== null): ?>
+        // Approve/reject/return/resubmit and the timeline are approval-flow's routes (api/approval/...).
+        Route::post(<?= Php::str('{'.$p.'}/submit') ?>, 'submit')->name('submit')->whereNumber(<?= Php::str($p) ?>)->can('update', <?= Php::str($p) ?>);
+<?php endif; ?>
 <?php if ($s->lifecycle !== null): ?>
         // The action's own permission is checked by the lifecycle; the route checks the record (tenant + view).
         Route::post(<?= Php::str('{'.$p.'}/transitions') ?>, 'transition')->name('transition')->whereNumber(<?= Php::str($p) ?>)->can('view', <?= Php::str($p) ?>);

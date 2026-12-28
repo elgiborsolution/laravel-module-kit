@@ -27,7 +27,7 @@ $filterRule = function ($f) use ($c, $m): string {
         default => "'nullable', 'string', ".Php::str('max:'.$f->maxLength()),
     };
 };
-$approvalStates = ['draft', 'pending', 'returned', 'rejected', 'approved'];
+$approvalStates = ElgiborSolution\ModuleKit\Generator\Code::APPROVAL_STATES;
 ?>
 <?= "<?php\n" ?>
 

@@ -25,6 +25,9 @@ if ($s->attachments !== []) {
 if ($s->lifecycle !== null) {
     $uses[] = "{$rq}\\Transition{$m}Request";
 }
+if ($s->workflow !== null) {
+    $uses[] = 'ESolution\\ApprovalFlow\\Services\\WorkflowEngine';
+}
 if ($s->exportCsv) {
     $uses[] = 'Symfony\\Component\\HttpFoundation\\StreamedResponse';
 }
@@ -119,6 +122,9 @@ class <?= $c->controller() ?> extends Controller
 <?php if ($s->attachments !== []): ?>
             $this->storeFiles($request, <?= $v ?>, false);
 <?php endif; ?>
+<?php if ($s->workflow !== null && $s->workflow['submit_on_create']): ?>
+            $this->submitForApproval(<?= $v ?>);
+<?php endif; ?>
 <?php if ($s->numberOnCreate()): ?>
             <?= $v ?>-><?= $s->number['field'] ?> = Sequence::next(<?= Php::str($s->number['format']) ?>, tenant: <?= $s->tenant ? '$tenant' : "''" ?>);
             <?= $v ?>->save();
@@ -127,11 +133,16 @@ class <?= $c->controller() ?> extends Controller
             return <?= $v ?>;
         }, 3);
 
-        return ApiResponse::created(new <?= $c->resourceClass() ?>(<?= $v ?>->load(<?= Php::arr(array_merge($eager, $s->attachments !== [] ? ['attachments'] : [])) ?>)));
+        return ApiResponse::created(new <?= $c->resourceClass() ?>(<?= $v ?><?= $s->workflow !== null && $s->workflow['submit_on_create'] ? '->refresh()' : '' ?>->load(<?= Php::arr(array_merge($eager, $s->attachments !== [] ? ['attachments'] : [])) ?>)));
     }
 
     public function update(Update<?= $m ?>Request $request, <?= $m ?> <?= $v ?>): JsonResponse
     {
+<?php if ($s->workflow !== null): ?>
+        if (<?= $v ?>->approval_status === 'pending_approval') {
+            abort(409, 'The record is awaiting approval.'); // approvers review what was submitted
+        }
+<?php endif; ?>
         DB::transaction(function () use ($request, <?= $v ?>) {
             <?= $v ?>->fill($request->safe()->except('attachments'))->save();
 <?php if ($s->attachments !== []): ?>
@@ -144,10 +155,45 @@ class <?= $c->controller() ?> extends Controller
 
     public function destroy(<?= $m ?> <?= $v ?>): JsonResponse
     {
+<?php if ($s->workflow !== null): ?>
+        if (in_array(<?= $v ?>->approval_status, ['pending_approval', 'approved'], true)) {
+            abort(409, 'A record awaiting or past approval cannot be deleted.');
+        }
+<?php endif; ?>
         <?= $v ?>->delete(); // its attachments become orphans and are purged by attachments:prune
 
         return ApiResponse::success(null, 'Deleted.');
     }
+<?php if ($s->workflow !== null): ?>
+
+    /**
+     * Submit for approval: a draft<?= $s->workflow['submit_on_create'] ? '' : ' (records are not submitted on create)' ?>, or again after a rejection or cancel. A request returned for
+     * revision continues with POST /api/approval/{instance}/resubmit.
+     */
+    public function submit(<?= $m ?> <?= $v ?>): JsonResponse
+    {
+        DB::transaction(function () use (<?= $v ?>) {
+            $status = <?= $m ?>::query()->whereKey(<?= $v ?>->id)->lockForUpdate()->value('approval_status'); // one open request per row
+            if (! in_array($status, ['draft', 'rejected', 'cancelled'], true)) {
+                abort(409, 'The record cannot be submitted now.');
+            }
+            $this->submitForApproval(<?= $v ?>);
+        }, 3);
+
+        return ApiResponse::success(new <?= $c->resourceClass() ?>(<?= $v ?>->refresh()->load(<?= Php::arr($eager) ?>)));
+    }
+
+    /** approval-flow request for the row (module workflow, tasks for the first stage; approval_status becomes pending_approval). */
+    private function submitForApproval(<?= $m ?> <?= $v ?>): void
+    {
+        app(WorkflowEngine::class)->submit(
+            module: <?= $m ?>::APPROVAL_MODULE,
+            approvableType: <?= $v ?>->getMorphClass(),
+            approvableId: (string) <?= $v ?>->id,
+            tenantId: <?= $s->tenant ? "{$v}->tenant_id" : 'null' ?>,
+        );
+    }
+<?php endif; ?>
 <?php if ($s->attachments !== []): ?>
 
     /** Short-lived signed download URL; the download re-checks tenant + the `attachments.view` Gate (record policy). */

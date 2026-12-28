@@ -13,8 +13,10 @@ parameters:
         - app/Policies
         - app/Providers
         - app/Notifications
+        - app/Listeners
         - config
         - database/factories
+        - database/seeders
         - routes
         - tests/Feature/Modules
     excludePaths:
@@ -23,6 +25,7 @@ parameters:
             - app/Providers/AppServiceProvider.php
             - app/Notifications/InvoiceIssued.php
             - database/factories/UserFactory.php
+            - database/seeders/DatabaseSeeder.php
             - config/app.php
             - config/auth.php
             - config/cache.php

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# In the fixture app: generate every spec in modules/, check idempotency, run the whole app suite, PHPStan level 8.
+# In the fixture app: generate every spec in modules/, check idempotency, run the generated tests, PHPStan level 8.
 # Usage (from the app dir): run.sh <spec>...   (default: modules/*.yaml)
 set -euo pipefail
 specs=("$@")

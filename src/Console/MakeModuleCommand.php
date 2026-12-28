@@ -72,13 +72,16 @@ class MakeModuleCommand extends Command
                 $conflicts[] = $file->path;
             }
         }
-        $provider = $context->namespace.'\\Providers\\'.$context->provider();
         $providersFile = base_path('bootstrap/providers.php');
-        $registered = is_file($providersFile) && str_contains((string) file_get_contents($providersFile), $provider.'::class');
+        $providersCode = is_file($providersFile) ? (string) file_get_contents($providersFile) : '';
+        $providers = [];
+        foreach ($context->providers() as $provider) {
+            $providers[$provider] = str_contains($providersCode, $provider.'::class');
+        }
 
         $this->table(['Action', 'File', 'Lines'], array_merge(
             array_map(fn (array $p) => [$p[1], $p[0]->path, $p[0]->lines()], $plan),
-            [[$registered ? 'unchanged' : 'register', "bootstrap/providers.php ({$provider})", '']],
+            array_map(fn (string $provider, bool $registered) => [$registered ? 'unchanged' : 'register', "bootstrap/providers.php ({$provider})", ''], array_keys($providers), array_values($providers)),
         ));
 
         if ($conflicts !== [] && ! $this->option('force')) {
@@ -97,13 +100,22 @@ class MakeModuleCommand extends Command
                 $this->write($file);
             }
         }
-        if (! $registered && is_file($providersFile)) {
-            ServiceProvider::addProviderToBootstrapFile($provider, $providersFile);
+        foreach ($providers as $provider => $registered) {
+            if (! $registered && is_file($providersFile)) {
+                ServiceProvider::addProviderToBootstrapFile($provider, $providersFile);
+            }
         }
 
         $ms = (int) ((hrtime(true) - $started) / 1_000_000);
         $this->components->info("{$spec->plural} module generated in {$ms} ms.");
-        $this->line('Next: php artisan migrate && php artisan authentication:sync-permissions && php artisan authentication:sync-menu && php artisan test --filter='.$spec->model.'Test');
+        $seed = $spec->workflow !== null ? ' && php artisan db:seed --class='.$context->seeder() : '';
+        $this->line('Next: php artisan migrate && php artisan authentication:sync-permissions && php artisan authentication:sync-menu'.$seed.' && php artisan test --filter='.$spec->model.'Test');
+        if ($spec->workflow !== null) {
+            $this->line('Approval events reach the generated listener through the outbox: run `php artisan approval:process-outbox` on a schedule or set approval-flow.events.sync = true.');
+            if (in_array('requester_superior', array_column($spec->workflow['stages'], 'approvers'), true)) {
+                $this->line('A stage uses requester_superior: register ApprovalFlow::resolveSuperiorUsing(fn (string $requesterId) => ...) in AppServiceProvider::boot().');
+            }
+        }
 
         return self::SUCCESS;
     }
@@ -149,8 +161,9 @@ class MakeModuleCommand extends Command
         return [
             'region_rule' => class_exists('ElgiborSolution\\Support\\Validation\\IndonesianRegionCode'),
             'lifecycle' => trait_exists('ElgiborSolution\\Support\\Lifecycle\\HasLifecycle'),
-            'approval' => false,
-            'provisioning' => false,
+            // 2.1 = registration workflows (return/resubmit, step options, action events)
+            'approval' => self::hasMethod('ESolution\\ApprovalFlow\\Services\\WorkflowEngine', 'returnForRevision'),
+            'provisioning' => self::hasMethod('ElgiborSolution\\Authentication\\Provisioning\\UserProvisioner', 'provisionFor'),
         ];
     }
 
@@ -171,7 +184,18 @@ class MakeModuleCommand extends Command
             $missing[] = 'on_approved.provision_user: needs elgibor-solution/laravel-authentication ^3.2 (UserProvisioner)';
         }
 
+        // EloquentStateDriver writes one app-wide column; generated modules use approval_status.
+        $statusField = config('approval-flow.default_status_field', 'status_txt');
+        if ($spec->workflow !== null && $features['approval'] && $statusField !== 'approval_status') {
+            $missing[] = "workflow: set approval-flow.default_status_field to 'approval_status' in config/approval-flow.php (it is '".(is_string($statusField) ? $statusField : '?')."')";
+        }
+
         return $missing;
+    }
+
+    private static function hasMethod(string $class, string $method): bool
+    {
+        return class_exists($class) && method_exists($class, $method);
     }
 
     private function write(GeneratedFile $file): void

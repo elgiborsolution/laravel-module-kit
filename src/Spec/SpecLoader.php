@@ -359,6 +359,12 @@ final class SpecLoader
                     $e[] = "on_approved.provision_user.{$key}: '{$provision[$key]}' is not a field";
                 }
             }
+            if (isset($provision['match']) && ! isset($provision[$provision['match']])) {
+                $e[] = "on_approved.provision_user.match: '{$provision['match']}' is not mapped";
+            }
+            if (($provision['force_link'] ?? false) && ! isset($provision['match'])) {
+                $e[] = 'on_approved.provision_user.force_link: needs match';
+            }
         }
 
         foreach ((array) ($d['notifications'] ?? []) as $event => $n) {
@@ -453,6 +459,7 @@ final class SpecLoader
                 'username' => (string) $p['username'], 'name' => (string) $p['name'], 'email' => isset($p['email']) ? (string) $p['email'] : null,
                 'roles' => array_values(array_map('strval', (array) $p['roles'])),
                 'activation_channels' => array_values(array_map('strval', (array) ($p['activation_channels'] ?? []))),
+                'match' => isset($p['match']) ? (string) $p['match'] : null,
                 'force_link' => (bool) ($p['force_link'] ?? false),
             ];
         }

@@ -24,6 +24,7 @@ final class OpenApi
         ];
         $notFound = ['404' => ['description' => 'Not found (also another tenant\'s row)']];
         $invalid = ['422' => ['description' => 'Validation failed'] + $json($envelope(['type' => 'null']))];
+        $conflict = $s->workflow !== null ? ['409' => ['description' => 'Awaiting approval (update, delete) or approved (delete)']] : [];
         $idParam = ['name' => $s->variable(), 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']];
         $op = fn (string $summary, string $action, array $extra) => ['summary' => $summary, 'tags' => [$s->plural], 'x-permission' => $s->permission($action)] + $extra;
 
@@ -40,7 +41,7 @@ final class OpenApi
             }
         }
         if ($s->workflow !== null) {
-            $query[] = ['name' => 'approval_status', 'in' => 'query', 'schema' => ['type' => 'string', 'enum' => ['draft', 'pending', 'returned', 'rejected', 'approved']]];
+            $query[] = ['name' => 'approval_status', 'in' => 'query', 'schema' => ['type' => 'string', 'enum' => Code::APPROVAL_STATES]];
         }
         if ($s->lifecycle !== null) {
             $query[] = ['name' => $s->lifecycle['field'], 'in' => 'query', 'schema' => ['type' => 'string', 'enum' => $s->lifecycle['states']]];
@@ -57,12 +58,19 @@ final class OpenApi
             ],
             "{$base}/{{$s->variable()}}" => [
                 'get' => $op("Show a {$s->singular}", 'View', ['parameters' => [$idParam], 'responses' => ['200' => ['description' => 'OK'] + $json($envelope($ref($m)))] + $errors + $notFound]),
-                'put' => $op("Replace a {$s->singular}", 'Edit', ['parameters' => [$idParam], 'requestBody' => $body, 'responses' => ['200' => ['description' => 'Updated'] + $json($envelope($ref($m)))] + $errors + $notFound + $invalid]),
-                'delete' => $op("Delete a {$s->singular}", 'Delete', ['parameters' => [$idParam], 'responses' => ['200' => ['description' => 'Deleted'] + $json($envelope(['type' => 'null']))] + $errors + $notFound]),
+                'put' => $op("Replace a {$s->singular}", 'Edit', ['parameters' => [$idParam], 'requestBody' => $body, 'responses' => ['200' => ['description' => 'Updated'] + $json($envelope($ref($m)))] + $errors + $notFound + $invalid + $conflict]),
+                'delete' => $op("Delete a {$s->singular}", 'Delete', ['parameters' => [$idParam], 'responses' => ['200' => ['description' => 'Deleted'] + $json($envelope(['type' => 'null']))] + $errors + $notFound + $conflict]),
             ],
         ];
         if ($s->exportCsv) {
             $paths["{$base}/export"] = ['get' => $op("Export {$s->plural} (CSV)", 'Export', ['parameters' => $query, 'responses' => ['200' => ['description' => 'Streamed CSV', 'content' => ['text/csv' => ['schema' => ['type' => 'string']]]]] + $errors + $invalid])];
+        }
+        if ($s->workflow !== null) {
+            $paths["{$base}/{{$s->variable()}}/submit"] = ['post' => $op("Submit a {$s->singular} for approval", 'Edit', [
+                'description' => "Allowed for approval_status draft, rejected or cancelled (else 409). Approve, reject, return, resubmit and the timeline are approval-flow routes: /api/approval/{instance}/..., GET /api/approval/subjects/{$s->alias()}/{id}.",
+                'parameters' => [$idParam],
+                'responses' => ['200' => ['description' => 'Submitted'] + $json($envelope($ref($m)))] + $errors + $notFound + ['409' => ['description' => 'Not submittable in its approval_status']],
+            ])];
         }
         if ($s->lookups() !== []) {
             $paths["{$base}/lookups/{field}"] = ['get' => $op('Lookup options', 'View', [
