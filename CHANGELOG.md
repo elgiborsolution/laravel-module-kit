@@ -2,7 +2,35 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased] - proposed 1.0.0
+## [Unreleased] - proposed 1.1.0
+
+### Added
+
+- `kind: report`: a read-only report module over an existing model, with no migration and no changes to the model.
+  Spec keys: `period` (month | date_range), `scope.where` (bound conditions, `any` groups, relation conditions,
+  period-relative values such as `period_end+15d`), `scope.self` (own rows unless `ViewAll`), `columns` (source
+  column, `latest`, `aggregate`, `formula`, `lookup`; `search`/`sort`/`filter`/`list`/`total`), `filters`
+  (`exists`), `pivot` (one column per lookup row, `sum_as`), `detail` (paginated, `children`), `export: [csv]`.
+- Generated for reports: index/detail FormRequests that allow-list query parameters (an unknown parameter is a
+  422), a controller (aggregates as period-bound subqueries, one grouped query per pivot value source, totals in
+  one query, CSV streamed with `chunkById`, formula-injection-safe cells), a policy registered as Gate abilities
+  (View, ViewAll, Export), routes, config (permissions, menu), a feature test (401/403/422, self scope, period
+  bounds, pivot, totals, search/filter/sort, constant query count for 2 vs 15 rows, CSV, detail 404) and an
+  OpenAPI fragment.
+- `formula`: a fixed grammar (`ratio`, `percent`, `diff`, `sum`, `mean_nonzero`, `min`, `max`) parsed when
+  generating and compiled to PHP, never evaluated at runtime. Dividing by 0 or null gives 0.
+- Generate-time checks against the app for reports, with paths: models, relations (hasMany/hasOne where required),
+  and table columns.
+- `fixture/`: source tables, models, factories and a demo seeder (`SummaryBkSeeder`) for the BK-style report
+  fixture `tests/Fixtures/specs/summary-bk.yaml`, now part of the CI matrix (SQLite, MySQL 8.4, PostgreSQL 16,
+  envelope on/off, PHPStan level 8).
+- Golden test: the 1.0 fixture specs generate byte-identical files (`tests/Fixtures/golden`).
+
+### Changed
+
+- The schema accepts `version: 1.1` (and still `1`) and a `kind` key. Crud specs are validated exactly as before.
+
+## [1.0.0] - 2026-12-28
 
 ### Added
 

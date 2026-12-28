@@ -42,8 +42,8 @@ jobs:
 
   generated:
     # A laravel-starter app runs esol:make-module on the fixture specs, then the WHOLE app suite (generated feature
-    # tests included) on each engine, plus PHPStan level 8 over the generated code. summary-bk.yaml is a kind: report
-    # spec over the fixture source tables (fixture/database/migrations).
+    # tests included) on each engine, plus PHPStan level 8 over the generated code. summary-bk.yaml and sales-activity.yaml are kind: report specs
+    # over the fixture source tables (fixture/database/migrations).
     name: Generated code / ${{ matrix.db }}${{ matrix.envelope == 'true' && ' / envelope on' || '' }}
     runs-on: ubuntu-latest
     strategy:
@@ -96,4 +96,4 @@ jobs:
         run: bash kit/fixture/setup.sh app kit
       - name: Generate, re-run (must be a no-op), app test suite, PHPStan level 8
         working-directory: app
-        run: bash ../kit/fixture/run.sh modules/product.yaml modules/salesman-basic.yaml modules/salesman.yaml modules/summary-bk.yaml
+        run: bash ../kit/fixture/run.sh modules/product.yaml modules/salesman-basic.yaml modules/salesman.yaml modules/summary-bk.yaml modules/sales-activity.yaml

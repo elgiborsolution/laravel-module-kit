@@ -1,0 +1,30 @@
+# Second report fixture: the other code paths of kind: report over the same source tables. tenant: true,
+# date_range period (optional, default previous month), no self scope, count pivot, detail without children,
+# no export.
+version: 1.1
+kind: report
+module: Sales
+resource: SalesActivities
+model: Sales
+label: { singular: Sales activity, plural: Sales activity }
+tenant: true
+period: { type: date_range, required: false, default: previous, max_days: 92 }
+scope:
+  where:
+    - { column: status_txt, op: in, value: [salesman_aktif, cuti] }
+    - { column: type, op: '!=', value: 9 }
+columns:
+  - { name: name, search: true, sort: true }
+  - { name: bank_name, filter: true }
+  - { name: visits, aggregate: { fn: count, relation: visitSchedules, period_column: period_start }, sort: true, total: true }
+  - { name: bk_total, type: money, aggregate: { fn: sum, relation: categoryBk, column: nominal_bk, period_column: tanggal }, total: true }
+  - { name: bk_per_visit, type: money, formula: 'ratio(bk_total, visits)', total: true }
+filters:
+  - { name: resigned, type: exists, relation: exitClearance }
+pivot:
+  - { key: rule_count, group: Rules hit, from: App\Models\KetentuanBkName, label: name, order_by: name, tenant: false,
+      value: { fn: count, relation: categoryBk, match: ketentuan_name_id, period_column: tanggal } }
+detail:
+  relation: absenceBk
+  period_column: tanggal
+  columns: [tanggal, nominal_bk, sales.name]
