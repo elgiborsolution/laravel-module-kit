@@ -105,10 +105,13 @@ $relatedLine = function (array $rel, array $values, string $pad) use ($fk, $attr
     return $pad.ReportCode::short($rel['model']).'::factory()->create(['.$fk($rel).($values !== [] ? ', '.$attrs($values) : '').']);';
 };
 // Lines creating data for $row: one in-period related row per aggregate/pivot source, one outside the period.
-$seedLines = function (string $pad) use ($aggregates, $pivots, $relatedLine, $whereLits, $inDate): string {
+$seedLines = function (string $pad, array $skip = []) use ($aggregates, $pivots, $relatedLine, $whereLits, $inDate): string {
     $lines = [];
     foreach ($aggregates as [$col, $rel]) {
         $a = $col['aggregate'];
+        if (in_array($a['relation'], $skip, true)) {
+            continue;
+        }
         $values = $whereLits($a['where']);
         if ($a['period_column'] !== null) {
             $values[$a['period_column']] = $inDate;
@@ -120,6 +123,9 @@ $seedLines = function (string $pad) use ($aggregates, $pivots, $relatedLine, $wh
     }
     foreach ($pivots as $i => [$p, $rel, $lookupClass]) {
         $v = $p['value'];
+        if (in_array($v['relation'], $skip, true)) {
+            continue;
+        }
         $values = $whereLits($v['where']);
         $values[$v['match']] = '$lookups['.$i.']->getKey()';
         if ($v['period_column'] !== null) {
@@ -157,6 +163,122 @@ if ($d !== null) {
     }
 }
 $viewer = $self !== null ? "['view', ".Php::str(Str::snake($self['permission']))."]" : "['view']";
+$intKey = (bool) ($c->report['source']['int'] ?? false);
+$lookupFilterInt = $lookupFilter !== null && $k->lookupInt($lookupFilter);
+// Period-bound related rows: inside on the first and last day (23:59:59 too for datetime columns), outside the day before and the day after.
+$isDatetime = fn (array $rel, string $column) => $c->isDatetime((string) $rel['table'], $column);
+$insideDays = fn (bool $dt) => '[self::firstDay(), self::lastDay()'.($dt ? ", self::lastDay().' 23:59:59'" : '').']';
+$outsideDays = fn (bool $dt) => '['.($dt ? "self::dayBefore().' 23:59:59', self::nextDay().' 00:00:00'" : 'self::dayBefore(), self::nextDay()').']';
+
+// Scope conditions relative to the period (period_end+15d ...): one row just inside the bound, one just outside.
+// Inside an `any` group the other branches are made false (plain `=` branches negated); skipped when that isn't possible.
+$negate = fn (mixed $value) => match (true) {
+    is_bool($value) => Php::val(! $value),
+    is_int($value) => (string) ($value + 1),
+    default => Php::str($value.'-out'),
+};
+$requiredRelations = array_map(fn ($f) => $f[0]['relation'], $requiredFilters);
+$bounds = [];
+foreach ($r->where as $w) {
+    $group = isset($w['any']) ? array_values((array) $w['any']) : [$w];
+    foreach ($group as $j => $cond) {
+        $value = $cond['value'] ?? null;
+        if (! is_string($value) || preg_match(ElgiborSolution\ModuleKit\Spec\ReportSpecLoader::PERIOD_TOKEN, $value, $m) !== 1 || ! in_array($cond['op'], ['>=', '>', '<=', '<'], true)) {
+            continue;
+        }
+        $rel = ($cond['relation'] ?? null) !== null ? $c->relation((string) $cond['relation']) : null;
+        if ($rel !== null && (! $hasMany($rel) || in_array($cond['relation'], $requiredRelations, true))) {
+            continue;
+        }
+        $override = [];
+        foreach ($group as $i => $other) {
+            if ($i === $j) {
+                continue;
+            }
+            if (($other['relation'] ?? null) !== null && $other['relation'] !== ($cond['relation'] ?? null) && ! in_array($other['relation'], $requiredRelations, true)) {
+                continue; // no related row is created for it: false
+            }
+            if (($other['relation'] ?? null) === null && ($other['op'] ?? '=') === '=' && ! is_array($other['value'] ?? null)) {
+                $override[(string) $other['column']] = $negate($other['value']);
+
+                continue;
+            }
+            continue 2;
+        }
+        $bound = ($m[1] === 'period_start' ? 'now()->startOfMonth()' : 'now()->endOfMonth()->startOfDay()');
+        if (($m[3] ?? '') !== '') {
+            $bound .= '->'.(($m[4] ?? 'd') === 'd' ? ($m[2] === '+' ? 'addDays' : 'subDays') : ($m[2] === '+' ? 'addMonthsNoOverflow' : 'subMonthsNoOverflow')).'('.(int) $m[3].')';
+        }
+        [$in, $out] = match ($cond['op']) {
+            '>=' => ['$bound', '$bound->copy()->subDay()'],
+            '>' => ['$bound->copy()->addDay()', '$bound'],
+            '<=' => ['$bound', '$bound->copy()->addDay()'],
+            default => ['$bound->copy()->subDay()', '$bound'],
+        };
+        $bounds[] = ['cond' => $cond, 'rel' => $rel, 'override' => $override, 'bound' => $bound, 'in' => $in.'->toDateString()', 'out' => $out.'->toDateString()'];
+        if ($rel !== null) {
+            $uses[] = $rel['model'];
+        }
+    }
+}
+
+// Exact formula values: rows seeded with every prefix/suffix of the value sources, so inputs are zero, non-zero and
+// mixed (safe divide, mean_nonzero); expected values are computed here from the row's own listed inputs.
+$units = [];
+foreach ($aggregates as [$col, $rel]) {
+    $units[] = ['rel' => $rel, 'relation' => $col['aggregate']['relation'], 'where' => $col['aggregate']['where'], 'period' => $col['aggregate']['period_column'], 'column' => $col['aggregate']['column'], 'match' => null];
+}
+foreach ($pivots as $i => [$p, $rel, $lookupClass]) {
+    $units[] = ['rel' => $rel, 'relation' => $p['value']['relation'], 'where' => $p['value']['where'], 'period' => $p['value']['period_column'], 'column' => $p['value']['column'], 'match' => [$p['value']['match'], $i]];
+}
+$relColumns = [];
+foreach ($units as $unit) {
+    if ($unit['column'] !== null) {
+        $relColumns[$unit['relation']][$unit['column']] = true;
+    }
+}
+$unitLine = function (array $unit, int $i, string $pad) use ($relatedLine, $whereLits, $relColumns, $inDate): string {
+    $values = $whereLits($unit['where']);
+    foreach (array_keys($relColumns[$unit['relation']] ?? []) as $column) {
+        $values[$column] = '0'; // other value columns of the relation stay out of the other sums
+    }
+    if ($unit['column'] !== null) {
+        $values[$unit['column']] = (string) (100 * ($i + 1) + 37);
+    }
+    if ($unit['period'] !== null) {
+        $values[$unit['period']] = $inDate;
+    }
+    if ($unit['match'] !== null) {
+        $values[$unit['match'][0]] = '$lookups['.$unit['match'][1].']->getKey()';
+    }
+
+    return $relatedLine($unit['rel'], $values, $pad);
+};
+$listedNames = array_column($r->columnsWhere(fn ($col) => $col['list']), 'name');
+$exactFormulas = array_values(array_filter($listedFormulas, fn ($col) => array_diff(Formula::refs((array) $col['formula']), $listedNames) === []));
+$totalNames = array_column($totals, 'name');
+$totalFormulas = array_values(array_filter($r->columnsWhere(fn ($col) => $col['total'] && $col['source'] === 'formula'), fn ($col) => array_diff(Formula::refs((array) $col['formula']), $totalNames) === []));
+$testFns = [];
+foreach (array_merge($exactFormulas, $totalFormulas) as $col) {
+    $testFns = array_merge($testFns, Formula::functions((array) $col['formula']));
+}
+$testHelpers = ['num' => $exactFormulas !== [] || $totalFormulas !== [], 'ratio' => array_intersect(['ratio', 'percent'], $testFns) !== [], 'meanNonzero' => in_array('mean_nonzero', $testFns, true)];
+$subsets = [];
+for ($n = 1; $n <= count($units); $n++) {
+    $subsets[] = range(0, $n - 1);
+}
+for ($n = 1; $n < count($units); $n++) {
+    $subsets[] = range($n, count($units) - 1);
+}
+
+// CSV: a negative decimal sum stays a number (no quote).
+$negative = null;
+foreach ($aggregates as [$col, $rel]) {
+    if ($col['aggregate']['fn'] === 'sum' && in_array($col['type'], ['decimal', 'money'], true) && $col['list'] && ! in_array($col['aggregate']['relation'], $requiredRelations, true)) {
+        $negative = [$col, $rel];
+        break;
+    }
+}
 $lookupSearch = fn (array $col) => $c->reportClass((string) $col['lookup']['model']);
 ?>
 <?= "<?php\n" ?>
@@ -225,8 +347,18 @@ class <?= $b ?>Test extends TestCase
         $this->send($user, $this->uri(['sort' => 'password']))->assertUnprocessable();
         $this->send($user, $this->uri(['filter' => ['password' => 'x']]))->assertUnprocessable();
         $this->send($user, $this->uri(['sort' => '-id', 'per_page' => 5]))->assertOk();
+<?php if ($lookupFilterInt): ?>
+        $this->send($user, $this->uri(['filter' => [<?= Php::str($lookupFilter['name']) ?> => 'abc']]))->assertUnprocessable(); // integer key
+<?php endif; ?>
+<?php foreach ($lookupCols as $col): ?>
+        $this->send($user, self::URI.<?= Php::str('/lookups/'.$col['name'].'?unknown=1') ?>)->assertUnprocessable();
+<?php break; endforeach; ?>
 <?php if ($d !== null): ?>
         $this->send($user, $this->uri(['search' => 'x'], '/'.$this->row()->getKey().'/detail'))->assertUnprocessable(); // detail takes period and page only
+<?php if ($intKey): ?>
+        $this->send($user, $this->uri([], '/abc/detail'))->assertNotFound(); // integer key: not a database error
+        $this->send($user, $this->uri([], '/99999999999999999999/detail'))->assertNotFound();
+<?php endif; ?>
 <?php endif; ?>
     }
 <?php if ($self !== null): ?>
@@ -276,6 +408,30 @@ class <?= $b ?>Test extends TestCase
 <?php endif; ?>
     }
 <?php endif; ?>
+<?php if ($bounds !== []): ?>
+
+    public function test_period_relative_scope_conditions_are_exact(): void
+    {
+        $user = $this->actor(<?= $viewer ?>);
+<?php foreach ($bounds as $bi => $bd): ?>
+
+        // <?= ($bd['cond']['relation'] ?? null) !== null ? $bd['cond']['relation'].'.' : '' ?><?= $bd['cond']['column'] ?> <?= $bd['cond']['op'] ?> <?= $bd['cond']['value'] ?>
+
+        $bound = <?= $bd['bound'] ?>;
+<?php foreach (['in', 'out'] as $side): ?>
+<?php if ($bd['rel'] !== null): ?>
+        $<?= $side ?> = $this->row([<?= $attrs($bd['override']) ?>]);
+        <?= ReportCode::short($bd['rel']['model']) ?>::factory()->create([<?= Php::str((string) $bd['rel']['foreign_key']) ?> => $<?= $side ?>->getAttribute(<?= Php::str((string) $bd['rel']['local_key']) ?>), <?= Php::str((string) $bd['cond']['column']) ?> => <?= $bd[$side] ?>]);
+<?php else: ?>
+        $<?= $side ?> = $this->row([<?= $attrs($bd['override'] + [(string) $bd['cond']['column'] => $bd[$side]]) ?>]);
+<?php endif; ?>
+<?php endforeach; ?>
+        $ids = $this->ids($this->send($user, $this->uri(['per_page' => 100]))->assertOk());
+        $this->assertContains($in->getKey(), $ids);
+        $this->assertNotContains($out->getKey(), $ids);
+<?php endforeach; ?>
+    }
+<?php endif; ?>
 
     public function test_columns_aggregate_inside_the_period(): void
     {
@@ -283,17 +439,26 @@ class <?= $b ?>Test extends TestCase
         $user = $this->actor(<?= $viewer ?>);
 <?php foreach ($aggregates as [$col, $rel]): ?>
 <?php $a = $col['aggregate']; $vals = $whereLits($a['where']); if ($a['column'] !== null) { $vals[$a['column']] = '100'; } $out = $vals; if ($a['column'] !== null) { $out[$a['column']] = '999'; } ?>
+<?php $dt = $a['period_column'] !== null && $isDatetime($rel, $a['period_column']); ?>
 
-        // <?= $col['name'] ?>: <?= $a['fn'] ?> of <?= $a['relation'] ?><?= $a['column'] !== null ? '.'.$a['column'] : '' ?><?= $a['period_column'] !== null ? ' in the period' : '' ?>
+        // <?= $col['name'] ?>: <?= $a['fn'] ?> of <?= $a['relation'] ?><?= $a['column'] !== null ? '.'.$a['column'] : '' ?><?= $a['period_column'] !== null ? ' in the period (first and last day included)' : '' ?>
 
         $before = $this->value($user, $row, <?= Php::str($col['name']) ?>);
-<?= $relatedLine($rel, $a['period_column'] !== null ? $vals + [$a['period_column'] => $inDate] : $vals, '        ') ?>
-
 <?php if ($a['period_column'] !== null): ?>
-<?= $relatedLine($rel, $out + [$a['period_column'] => $outDate], '        ') ?>
+        foreach (<?= $insideDays($dt) ?> as $day) {
+<?= $relatedLine($rel, $vals + [$a['period_column'] => '$day'], '            ') ?>
 
-<?php endif; ?>
+        }
+        foreach (<?= $outsideDays($dt) ?> as $day) {
+<?= $relatedLine($rel, $out + [$a['period_column'] => '$day'], '            ') ?>
+
+        }
+        $this->assertEqualsWithDelta(<?= ($a['fn'] === 'count' ? 1 : 100) * ($dt ? 3 : 2) ?>, $this->value($user, $row, <?= Php::str($col['name']) ?>) - $before, 0.001);
+<?php else: ?>
+<?= $relatedLine($rel, $vals, '        ') ?>
+
         $this->assertEqualsWithDelta(<?= $a['fn'] === 'count' ? 1 : 100 ?>, $this->value($user, $row, <?= Php::str($col['name']) ?>) - $before, 0.001);
+<?php endif; ?>
 <?php endforeach; ?>
 <?php foreach ($latest as [$col, $rel]): ?>
 
@@ -321,6 +486,36 @@ class <?= $b ?>Test extends TestCase
 <?php endforeach; ?>
 <?php endif; ?>
     }
+<?php if ($exactFormulas !== []): ?>
+
+    public function test_formulas_have_exact_values(): void
+    {
+        $user = $this->actor(<?= $viewer ?>);
+<?php if ($pivots !== []): ?>
+        $lookups = [
+<?php foreach ($pivots as [$p, $rel, $lookupClass]): ?>
+            <?= ReportCode::short($lookupClass) ?>::factory()->create(<?= $p['where'] !== [] ? '['.$attrs($whereLits($p['where'])).']' : '' ?>),
+<?php endforeach; ?>
+        ];
+<?php endif; ?>
+        $rows = [$this->row()]; // no data: every division is by 0
+<?php foreach ($subsets as $subset): ?>
+        $rows[] = $row = $this->row();
+<?php foreach ($subset as $ui): ?>
+<?= $unitLine($units[$ui], $ui, '        ') ?>
+
+<?php endforeach; ?>
+<?php endforeach; ?>
+
+        $res = $this->send($user, $this->uri(['per_page' => 100]))->assertOk();
+        foreach ($rows as $row) {
+            $v = $this->rowOf($res, $row);
+<?php foreach ($exactFormulas as $col): ?>
+            $this->assertEqualsWithDelta(round(<?= Formula::php((array) $col['formula'], '$v') ?>, 2), $v[<?= Php::str($col['name']) ?>], 0.006, <?= Php::str($col['name']) ?>);
+<?php endforeach; ?>
+        }
+    }
+<?php endif; ?>
 <?php if ($pivots !== []): ?>
 
     public function test_pivot_has_one_column_per_lookup_row(): void
@@ -374,18 +569,42 @@ class <?= $b ?>Test extends TestCase
 <?php endforeach; ?>
         ];
 <?php endif; ?>
-        foreach ([$this->row(), $this->row()] as $row) {
+        $listed = [$this->row(), $this->row()];
+        $hidden = [<?= implode(', ', array_filter([
+            $outOfScope !== null ? '$this->row(['.Php::str($outOfScope[0]).' => '.$outOfScope[1].'])' : null,
+            $s->tenant ? "\$this->row(['tenant_id' => '2'])" : null,
+        ])) ?>]; // out of scope / other tenant: never in the totals
+        foreach (array_merge($listed, $hidden) as $row) {
 <?= $seedLines('            ') ?>
 
         }
+<?php if ($requiredFilters !== []): ?>
+        $row = $this->row([], false); // filtered out by the default filter
+<?= $seedLines('        ', $requiredRelations) ?>
+
+<?php endif; ?>
         $res = $this->send($this->actor(<?= $viewer ?>), $this->uri(['per_page' => 100]))->assertOk();
         $rows = (array) $res->json('data');
+        $this->assertEqualsCanonicalizing(array_map(fn (<?= $S ?> $row) => $row->getKey(), $listed), array_column($rows, 'id'));
 <?php foreach ($totals as $col): ?>
         $this->assertIsNumeric($res->json(<?= Php::str('meta.totals.'.$col['name']) ?>));
 <?php endforeach; ?>
 <?php foreach ($aggTotals as $col): ?>
         $this->assertEqualsWithDelta(array_sum(array_column($rows, <?= Php::str($col['name']) ?>)), $res->json(<?= Php::str('meta.totals.'.$col['name']) ?>), 0.01);
 <?php endforeach; ?>
+<?php if ($totalFormulas !== []): ?>
+        $v = (array) $res->json('meta.totals');
+<?php foreach ($totalFormulas as $col): ?>
+        $this->assertEqualsWithDelta(round(<?= Formula::php((array) $col['formula'], '$v') ?>, 2), $v[<?= Php::str($col['name']) ?>], 0.006); // from the totals, not summed
+<?php endforeach; ?>
+<?php endif; ?>
+<?php if ($searchCol !== null && $aggTotals !== []): ?>
+        $one = $this->send($this->actor(<?= $viewer ?>), $this->uri(['per_page' => 100, 'search' => (string) $listed[0]->getAttribute(<?= Php::str($searchCol['name']) ?>)]))->assertOk();
+        $this->rowOf($one, $listed[0]);
+<?php foreach ($aggTotals as $col): ?>
+        $this->assertEqualsWithDelta(array_sum(array_column((array) $one->json('data'), <?= Php::str($col['name']) ?>)), $one->json(<?= Php::str('meta.totals.'.$col['name']) ?>), 0.01); // search applies
+<?php endforeach; ?>
+<?php endif; ?>
     }
 <?php endif; ?>
 
@@ -406,6 +625,10 @@ class <?= $b ?>Test extends TestCase
 <?php if ($searchCol !== null && $searchCol['name'] === $sortCol['name']): ?>
         $this->assertSame([$lo->getKey(), $hi->getKey()], $asc);
         $this->assertSame([$hi->getKey(), $lo->getKey()], $desc);
+<?php if ($s->exportCsv && $sortCol['list'] && in_array($sortCol['label'], $k->csvColumns(), true)): ?>
+        $csv = $this->csv($this->send($this->actor([<?= $self !== null ? Php::str(Str::snake($self['permission'])).', ' : '' ?>'export']), $this->uri(['sort' => <?= Php::str('-'.$sortCol['name']) ?>, 'search' => 'sort'], '/export'))->assertOk());
+        $this->assertSame(['zzz sort', 'aaa sort'], array_column(array_slice($csv, 1), (int) array_search(<?= Php::str($sortCol['label']) ?>, $csv[0], true))); // export keeps the sort
+<?php endif; ?>
 <?php else: ?>
         $this->assertSame(array_reverse($asc), $desc);
 <?php endif; ?>
@@ -478,21 +701,42 @@ class <?= $b ?>Test extends TestCase
 
     public function test_export_streams_the_filtered_rows_as_csv(): void
     {
-        $row = $this->row(<?= $plainText !== null ? '['.Php::str($plainText['name']).' => \'=HYPERLINK("x")\']' : '' ?>);
+<?php if ($plainText !== null): ?>
+        $injections = ['=HYPERLINK("x")', "\tTAB", "\rCR", '  =1+1', '@SUM(A1)', '-2+3'];
+        foreach ($injections as $text) {
+            $this->row([<?= Php::str($plainText['name']) ?> => $text]);
+        }
+<?php else: ?>
+        $injections = [];
         $this->row();
+<?php endif; ?>
+        $row = $this->row(<?= $plainText !== null ? '['.Php::str($plainText['name']).' => \'Plain\']' : '' ?>);
+<?php if ($negative !== null): ?>
+<?php [$ncol, $nrel] = $negative; $na = $ncol['aggregate']; ?>
+<?= $relatedLine($nrel, $whereLits($na['where']) + [(string) $na['column'] => "'-500.5'"] + ($na['period_column'] !== null ? [$na['period_column'] => $inDate] : []), '        ') ?>
+
+<?php endif; ?>
         $user = $this->actor([<?= $self !== null ? Php::str(Str::snake($self['permission'])).', ' : '' ?>'export']);
 
         $res = $this->send($user, $this->uri(['format' => 'csv'], '/export'))->assertOk();
         $this->assertStringStartsWith('text/csv', (string) $res->headers->get('Content-Type'));
         $this->assertStringContainsString(<?= Php::str($s->slug().'-') ?>.<?= $month ? "now()->format('Y-m')" : "now()->startOfMonth()->toDateString()" ?>, (string) $res->headers->get('Content-Disposition'));
         $rows = $this->csv($res);
-        $this->assertCount(3, $rows); // header + 2 rows
+        $this->assertCount(count($injections) + 2, $rows); // header + rows
         $pivot = array_map(fn ($m) => is_array($m) ? $m['group'].': '.$m['label'] : '', (array) $this->send($this->actor(<?= $viewer ?>), $this->uri())->json('meta.pivot'));
         $this->assertSame(array_merge(<?= Php::arr(array_values($k->csvColumns())) ?>, $pivot), $rows[0]);
 <?php if ($plainText !== null): ?>
         $column = array_search(<?= Php::str($plainText['label']) ?>, $rows[0], true);
         $this->assertIsInt($column);
-        $this->assertContains('\'=HYPERLINK("x")', array_column(array_slice($rows, 1), $column)); // formula neutralised
+        $cells = array_column(array_slice($rows, 1), $column);
+        foreach ($injections as $text) {
+            $this->assertContains("'".$text, $cells); // formula neutralised (tab, CR, leading spaces too)
+        }
+        $this->assertContains('Plain', $cells);
+<?php if ($negative !== null): ?>
+        $plain = array_values(array_filter(array_slice($rows, 1), fn ($cells) => $cells[$column] === 'Plain'))[0];
+        $this->assertSame('-500.50', $plain[(int) array_search(<?= Php::str($negative[0]['label']) ?>, $rows[0], true)]); // numbers are not quoted
+<?php endif; ?>
 <?php endif; ?>
 <?php if ($searchCol !== null): ?>
         $this->assertCount(1, $this->csv($this->send($user, $this->uri(['search' => 'no such row'], '/export'))->assertOk())); // same filters as the list
@@ -574,6 +818,28 @@ class <?= $b ?>Test extends TestCase
     {
         return now()->startOfMonth()->subMonthsNoOverflow(2)->toDateString();
     }
+<?php if ($r->columnsWhere(fn ($col) => $col['source'] === 'aggregate' && $col['aggregate']['period_column'] !== null) !== []): ?>
+
+    private static function firstDay(): string
+    {
+        return now()->startOfMonth()->toDateString();
+    }
+
+    private static function lastDay(): string
+    {
+        return now()->endOfMonth()->toDateString();
+    }
+
+    private static function dayBefore(): string
+    {
+        return now()->startOfMonth()->subDay()->toDateString();
+    }
+
+    private static function nextDay(): string
+    {
+        return now()->endOfMonth()->addDay()->toDateString();
+    }
+<?php endif; ?>
 
     /** @param  array<string, mixed>  $query */
     private function uri(array $query = [], string $path = ''): string
@@ -652,6 +918,31 @@ class <?= $b ?>Test extends TestCase
     }
 <?php endif; ?>
 
+<?php if ($testHelpers['num']): ?>
+    /** Expected formula values, computed independently of the controller. */
+    private static function num(mixed $value): float
+    {
+        return is_numeric($value) ? (float) $value : 0.0;
+    }
+
+<?php endif; ?>
+<?php if ($testHelpers['ratio']): ?>
+    private static function ratio(float $a, float $b): float
+    {
+        return $b == 0.0 ? 0.0 : $a / $b;
+    }
+
+<?php endif; ?>
+<?php if ($testHelpers['meanNonzero']): ?>
+    /** @param  list<float>  $values */
+    private static function meanNonzero(array $values): float
+    {
+        $nonzero = array_values(array_filter($values, fn (float $v) => $v != 0.0));
+
+        return $nonzero === [] ? 0.0 : array_sum($nonzero) / count($nonzero);
+    }
+
+<?php endif; ?>
     private function countQueries(callable $request): int
     {
         DB::flushQueryLog();

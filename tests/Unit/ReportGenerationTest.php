@@ -53,6 +53,7 @@ class ReportGenerationTest extends TestCase
     /** @return iterable<string, array{0: callable(array<string, mixed>): array<string, mixed>, 1: string}> */
     public static function inspectorErrors(): iterable
     {
+        yield 'non-id primary key' => [fn ($d) => self::set($d, 'model', 'LegacySales'), "model: App\Models\LegacySales has primary key 'code'; kind: report needs an `id` primary key"];
         yield 'unknown relation' => [fn ($d) => self::set($d, 'columns.7.aggregate.relation', 'nope'), 'columns[7].aggregate.relation: App\Models\Sales has no relation method nope()'];
         yield 'unknown source column' => [fn ($d) => self::set($d, 'columns.0.name', 'full_name'), "columns[0].name: column 'full_name' not found on table sales"];
         yield 'unknown aggregate column' => [fn ($d) => self::set($d, 'columns.7.aggregate.column', 'amount'), "columns[7].aggregate.column: column 'amount' not found on table achievement_absence_bk_monthlies"];

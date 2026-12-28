@@ -21,7 +21,7 @@ $filterRule = fn (array $col): string => match ($col['type']) {
     'integer' => "'nullable', 'integer'",
     'boolean' => "'nullable', 'boolean'",
     'date' => "'nullable', 'date_format:Y-m-d'",
-    'lookup' => "'nullable', 'string', 'max:64'",
+    'lookup' => $k->lookupInt($col) ? "'nullable', 'integer'" : "'nullable', 'string', 'max:64'",
     default => "'nullable', 'string', 'max:191'",
 };
 $defaultStart = $p['default'] === 'previous' ? 'CarbonImmutable::now()->subMonthNoOverflow()->startOfMonth()' : 'CarbonImmutable::now()->startOfMonth()';
@@ -92,8 +92,8 @@ class Index<?= $b ?>Request extends FormRequest
 <?php if (! $month): ?>
             $from = $this->query('from');
             $to = $this->query('to');
-            if (is_string($from) && is_string($to) && strtotime($from) !== false && strtotime($to) !== false
-                && (strtotime($to) - strtotime($from)) / 86400 + 1 > <?= $p['max_days'] ?>) {
+            if (is_string($from) && is_string($to) && ! $validator->errors()->hasAny(['from', 'to'])
+                && CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to), true) + 1 > <?= $p['max_days'] ?>) {
                 $validator->errors()->add('to', 'The period is longer than <?= $p['max_days'] ?> days.');
             }
 <?php endif; ?>

@@ -7,6 +7,7 @@ KIT=$(cd "$2" && pwd)
 
 cp -R "$KIT/fixture/app/." "$APP/app/"
 cp -R "$KIT/fixture/database/." "$APP/database/"
+cp -R "$KIT/fixture/tests/." "$APP/tests/"  # hand-written checks next to the generated tests
 cp "$KIT/fixture/phpstan.neon" "$APP/phpstan-modules.neon"
 mkdir -p "$APP/modules"
 cp "$KIT"/tests/Fixtures/specs/*.yaml "$APP/modules/"

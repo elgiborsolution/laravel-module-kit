@@ -43,6 +43,18 @@ class Sales extends Model
         return $this->hasMany(AbsenceBk::class, 'sales_id');
     }
 
+    /** @return HasMany<AbsenceBk, $this> paid rows only: a constrained relation (reports must honour its where) */
+    public function absenceBkPaid(): HasMany
+    {
+        return $this->hasMany(AbsenceBk::class, 'sales_id')->whereNotNull('paid_at');
+    }
+
+    /** @return HasMany<CategoryBk, $this> approved rows only (constrained relation) */
+    public function categoryBkApproved(): HasMany
+    {
+        return $this->hasMany(CategoryBk::class, 'sales_id')->where('approved', true);
+    }
+
     /** @return HasMany<OmsetBkMonthly, $this> */
     public function omsetMonthly(): HasMany
     {

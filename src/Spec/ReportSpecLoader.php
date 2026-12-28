@@ -111,6 +111,8 @@ final class ReportSpecLoader
                 }
             } elseif (($c['total'] ?? false) && $source !== 'aggregate') {
                 $e[] = "{$p}.total: only for aggregate or formula columns";
+            } elseif (($c['total'] ?? false) && ! in_array($c['aggregate']['fn'], ['sum', 'count'], true)) {
+                $e[] = "{$p}.total: only sum/count aggregates add up across rows (not {$c['aggregate']['fn']})";
             }
             if (in_array($type, self::NUMERIC, true) && ($source !== 'formula')) {
                 $formulaAllowed[$name] = (bool) ($c['total'] ?? false);

@@ -8,14 +8,14 @@
   "if": { "required": ["kind"], "properties": { "kind": { "const": "report" } } },
   "then": {
     "required": ["version", "kind", "module", "resource", "model", "label", "period", "columns"],
-    "properties": { "table": false, "fields": false, "number": false, "attachments": false, "workflow": false, "lifecycle": false, "on_approved": false, "notifications": false }
+    "properties": { "version": { "const": 1.1, "description": "kind: report needs version: 1.1." }, "table": false, "fields": false, "number": false, "attachments": false, "workflow": false, "lifecycle": false, "on_approved": false, "notifications": false }
   },
   "else": {
     "required": ["version", "module", "resource", "model", "table", "label", "fields"],
     "properties": { "period": false, "scope": false, "columns": false, "filters": false, "pivot": false, "detail": false }
   },
   "properties": {
-    "version": { "enum": [1, 1.1], "description": "1 (1.1 is accepted too; kind: report needs kit 1.1)." },
+    "version": { "enum": [1, 1.1], "description": "1 (1.1 is accepted too); kind: report needs 1.1." },
     "kind": { "enum": ["crud", "report"], "default": "crud", "description": "crud: new table + CRUD API. report: read-only report over an existing model (no migration, no model changes)." },
     "module": { "$ref": "#/$defs/studly", "description": "Permission Module segment (StudlyCase), e.g. DataSales." },
     "resource": { "$ref": "#/$defs/studly", "description": "Permission Resource segment (plural StudlyCase), e.g. Salesmen." },

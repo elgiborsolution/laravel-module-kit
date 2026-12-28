@@ -1,6 +1,6 @@
 # Second report fixture: the other code paths of kind: report over the same source tables. tenant: true,
 # date_range period (optional, default previous month), no self scope, count pivot, detail without children,
-# no export.
+# no export; relations with their own where (categoryBkApproved, absenceBkPaid) and a datetime period column.
 version: 1.1
 kind: report
 module: Sales
@@ -17,14 +17,16 @@ columns:
   - { name: name, search: true, sort: true }
   - { name: bank_name, filter: true }
   - { name: visits, aggregate: { fn: count, relation: visitSchedules, period_column: period_start }, sort: true, total: true }
-  - { name: bk_total, type: money, aggregate: { fn: sum, relation: categoryBk, column: nominal_bk, period_column: tanggal }, total: true }
+  - { name: bk_total, type: money, aggregate: { fn: sum, relation: categoryBkApproved, column: nominal_bk, period_column: tanggal }, total: true }
+  - { name: bk_paid, type: money, aggregate: { fn: sum, relation: absenceBk, column: nominal_bk, period_column: paid_at }, total: true }
+  - { name: last_paid_bk, type: money, latest: { relation: absenceBkPaid, column: nominal_bk } }
   - { name: bk_per_visit, type: money, formula: 'ratio(bk_total, visits)', total: true }
 filters:
   - { name: resigned, type: exists, relation: exitClearance }
 pivot:
   - { key: rule_count, group: Rules hit, from: App\Models\KetentuanBkName, label: name, order_by: name, tenant: false,
-      value: { fn: count, relation: categoryBk, match: ketentuan_name_id, period_column: tanggal } }
+      value: { fn: count, relation: categoryBkApproved, match: ketentuan_name_id, period_column: tanggal } }
 detail:
-  relation: absenceBk
+  relation: absenceBkPaid
   period_column: tanggal
   columns: [tanggal, nominal_bk, sales.name]

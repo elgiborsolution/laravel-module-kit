@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\Relation;
  * the database the generator runs against). Errors are "path: message" like spec errors.
  *
  * @phpstan-type RelationFacts array{model: class-string<Model>, table: string, type: string, many: bool, foreign_key: string|null, local_key: string|null}
- * @phpstan-type ReportFacts array{source: array{model: class-string<Model>, table: string, key: string}, classes: array<string, class-string<Model>>, tables: array<string, array{table: string, key: string, factory: bool}>, relations: array<string, RelationFacts>}
+ * @phpstan-type ReportFacts array{source: array{model: class-string<Model>, table: string, key: string, int: bool}, classes: array<string, class-string<Model>>, tables: array<string, array{table: string, key: string, int: bool, factory: bool}>, relations: array<string, RelationFacts>, types: array<string, array<string, string>>}
  */
 final class ReportInspector
 {
@@ -26,7 +26,7 @@ final class ReportInspector
     /** @var list<string> */
     public array $warnings = [];
 
-    /** @var array<string, list<string>|null> table => columns (null: table not found / not checkable) */
+    /** @var array<string, array<string, string>|null> table => column => type name (null: table not found / not checkable) */
     private array $columns = [];
 
     public function __construct(
@@ -45,11 +45,16 @@ final class ReportInspector
             return null;
         }
         $sourceTable = $source->getTable();
+        if ($source->getKeyName() !== 'id') {
+            // shortcut: rows, pivots and exports key on `id`; alias the key as id if a legacy table needs it
+            $this->errors[] = 'model: '.$source::class." has primary key '{$source->getKeyName()}'; kind: report needs an `id` primary key";
+        }
         $facts = [
-            'source' => ['model' => $source::class, 'table' => $sourceTable, 'key' => $source->getKeyName()],
+            'source' => ['model' => $source::class, 'table' => $sourceTable, 'key' => $source->getKeyName(), 'int' => self::intKey($source)],
             'classes' => [],
-            'tables' => [$source::class => ['table' => $sourceTable, 'key' => $source->getKeyName(), 'factory' => method_exists($source, 'factory')]],
+            'tables' => [$source::class => self::table($source)],
             'relations' => [],
+            'types' => [],
         ];
         $relation = function (string $name, string $path, bool $hasMany = false) use ($source, &$facts): ?array {
             return $this->relation($source, $name, $name, $path, $hasMany, $facts);
@@ -159,6 +164,8 @@ final class ReportInspector
             }
         }
 
+        $facts['types'] = array_filter($this->columns);
+
         return $this->errors === [] ? $facts : null;
     }
 
@@ -194,7 +201,7 @@ final class ReportInspector
             return;
         }
         $facts['classes'][$name] = $model::class;
-        $facts['tables'][$model::class] = ['table' => $model->getTable(), 'key' => $model->getKeyName(), 'factory' => method_exists($model, 'factory')];
+        $facts['tables'][$model::class] = self::table($model);
         foreach (array_filter($columns) as $col) {
             $this->column($model->getTable(), (string) $col, $path);
         }
@@ -253,7 +260,7 @@ final class ReportInspector
                 'local_key' => $relation instanceof HasOneOrMany ? $relation->getLocalKeyName() : ($relation instanceof BelongsTo ? $relation->getOwnerKeyName() : null),
             ];
             $facts['relations'][$key] = $rel;
-            $facts['tables'][$related::class] ??= ['table' => $related->getTable(), 'key' => $related->getKeyName(), 'factory' => method_exists($related, 'factory')];
+            $facts['tables'][$related::class] ??= self::table($related);
         }
         if ($hasMany && ! in_array($rel['type'], ['HasMany', 'HasOne'], true)) {
             $this->errors[] = "{$path}: {$name}() must be a hasMany/hasOne relation (it is {$rel['type']})";
@@ -269,7 +276,7 @@ final class ReportInspector
         if (! array_key_exists($table, $this->columns)) {
             try {
                 $schema = (new class extends Model {})->getConnection()->getSchemaBuilder();
-                $this->columns[$table] = $schema->hasTable($table) ? $schema->getColumnListing($table) : null;
+                $this->columns[$table] = $schema->hasTable($table) ? array_column($schema->getColumns($table), 'type_name', 'name') : null;
                 if ($this->columns[$table] === null) {
                     $this->warnings[] = "table {$table} not found in the database: its columns were not checked (run migrations before generating).";
                 }
@@ -279,8 +286,19 @@ final class ReportInspector
             }
         }
         $columns = $this->columns[$table];
-        if ($columns !== null && ! in_array($column, $columns, true)) {
+        if ($columns !== null && ! isset($columns[$column])) {
             $this->errors[] = $message !== null ? "{$path}: {$message}" : "{$path}: column '{$column}' not found on table {$table}";
         }
+    }
+
+    /** @return array{table: string, key: string, int: bool, factory: bool} */
+    private static function table(Model $model): array
+    {
+        return ['table' => $model->getTable(), 'key' => $model->getKeyName(), 'int' => self::intKey($model), 'factory' => method_exists($model, 'factory')];
+    }
+
+    private static function intKey(Model $model): bool
+    {
+        return in_array($model->getKeyType(), ['int', 'integer'], true);
     }
 }

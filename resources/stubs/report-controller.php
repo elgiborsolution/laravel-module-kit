@@ -37,12 +37,8 @@ foreach ($lookups as $col) {
 foreach ($r->pivots as $p) {
     $uses[] = $c->reportClass($p['from']);
 }
-foreach ($sources as $src0) {
-    $uses[] = $c->relation((string) $src0['relation'])['model'];
-}
 if ($d !== null) {
     $uses[] = "{$rq}\\Detail{$b}Request";
-    $uses[] = $c->relation($d['relation'])['model'];
     $uses[] = 'Illuminate\\Database\\Eloquent\\Model';
     if ($d['children'] !== null) {
         $uses[] = 'Illuminate\\Database\\Eloquent\\Collection';
@@ -53,6 +49,10 @@ if ($s->exportCsv) {
 }
 if ($lookups !== []) {
     $uses[] = 'Illuminate\\Database\\Query\\Builder as QueryBuilder';
+    $uses[] = 'Illuminate\\Validation\\ValidationException';
+}
+if ($latest !== [] || $sources !== [] || $d !== null) {
+    $uses[] = 'Illuminate\\Database\\Eloquent\\Relations\\Relation';
 }
 if ($s->tenant) {
     $uses[] = 'ElgiborSolution\\Support\\Tenancy\\TenantResolver';
@@ -145,19 +145,24 @@ class <?= $c->controller() ?> extends Controller
         ]);
     }
 <?php if ($d !== null): ?>
-<?php $dr = $c->relation($d['relation']); $D = ReportCode::short($dr['model']); ?>
+<?php $dr = $c->relation($d['relation']); ?>
 
     /** Detail of one row: its <?= $d['relation'] ?> <?= $d['period_column'] !== null ? 'in the period ' : '' ?>(paginated)<?= $d['children'] !== null ? ' with their '.$d['children']['relation'] : '' ?>. Out of scope = 404. */
     public function detail(Detail<?= $b ?>Request $request, string $id): JsonResponse
     {
+<?php if ((bool) ($c->report['source']['int'] ?? false)): ?>
+        if (preg_match('/^[0-9]{1,18}$/', $id) !== 1) {
+            abort(404); // integer key: never reaches the database as a string (PostgreSQL would fail)
+        }
+<?php endif; ?>
         $period = $request->period();
         $owner = $this->scoped($request, $period)->whereKey($id)->value(<?= $k->q((string) $dr['local_key']) ?>);
         if ($owner === null) {
             abort(404);
         }
-        $page = <?= $d['period_column'] !== null ? 'self::inPeriod('.$D.'::query(), '.Php::str($d['period_column']).', $period)' : $D.'::query()' ?>
+        $page = <?= $d['period_column'] !== null ? 'self::inPeriod('.$k->related($d['relation']).', '.Php::str($d['period_column']).', $period)' : $k->related($d['relation']) ?>
 
-            ->where(<?= Php::str((string) $dr['foreign_key']) ?>, $owner)
+            ->where(<?= Php::str($dr['table'].'.'.$dr['foreign_key']) ?>, $owner)
 <?php if ($with !== []): ?>
             ->with(<?= $withExpr ?>)
 <?php endif; ?>
@@ -179,11 +184,11 @@ class <?= $c->controller() ?> extends Controller
 <?php endif; ?>
 <?php if ($s->exportCsv): ?>
 
-    /** Streamed CSV of the filtered rows (same scope and filters as the list; chunks of 500, constant memory). */
+    /** Streamed CSV of the filtered rows (same scope, filters and sort as the list; chunks of 500, constant memory). */
     public function export(Index<?= $b ?>Request $request): StreamedResponse
     {
         $period = $request->period();
-        $query = $this->query($request, $period)->toBase()->reorder();
+        $query = $this->query($request, $period)->toBase(); // sort + key tie-break: stable pages for chunk()
         $columns = $this->pivotColumns();
 
         return response()->streamDownload(function () use ($query, $columns, $period) {
@@ -191,8 +196,8 @@ class <?= $c->controller() ?> extends Controller
             if ($out === false) {
                 return;
             }
-            fputcsv($out, array_merge(array_values(self::CSV), array_map(fn (array $col): string => $col['group'].': '.$col['label'], $columns)), ',', '"', '');
-            $query->chunkById(500, function ($rows) use ($out, $columns, $period) {
+            fputcsv($out, array_map(self::cell(...), array_merge(array_values(self::CSV), array_map(fn (array $col): string => $col['group'].': '.$col['label'], $columns))), ',', '"', '');
+            $query->chunk(500, function ($rows) use ($out, $columns, $period) {
                 $items = $rows->all();
                 $pivot = $this->pivotValues(array_column($items, 'id'), $period);
                 foreach ($items as $item) {
@@ -203,22 +208,27 @@ class <?= $c->controller() ?> extends Controller
 <?php endif; ?>
                     fputcsv($out, array_map(self::cell(...), $cells), ',', '"', '');
                 }
-            }, <?= Php::str($table.'.'.$key) ?>, <?= Php::str($key) ?>);
+            });
             fclose($out);
         }, <?= Php::str($s->slug().'-') ?>.$request->periodName().'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    /** Spreadsheet formula injection guard: a cell starting with = + - @ tab or CR is prefixed with a quote. */
+    /**
+     * Spreadsheet formula injection guard: text starting with tab or CR, or with = + - @ after leading whitespace,
+     * is prefixed with a quote. Numbers are written as they are (-500.50 stays a number).
+     */
     private static function cell(mixed $value): string
     {
+        if (is_int($value) || is_float($value)) {
+            return is_float($value) ? number_format($value, 2, '.', '') : (string) $value;
+        }
         $value = match (true) {
-            is_float($value) => number_format($value, 2, '.', ''),
             is_bool($value) => $value ? '1' : '0',
             is_scalar($value) => (string) $value,
             default => '',
         };
 
-        return $value !== '' && str_contains("=+-@\t\r", $value[0]) ? "'".$value : $value;
+        return preg_match('/^(?:[\t\r]|\s*[=+\-@])/', $value) === 1 ? "'".$value : $value;
     }
 <?php endif; ?>
 <?php if ($lookups !== []): ?>
@@ -226,6 +236,10 @@ class <?= $c->controller() ?> extends Controller
     /** Options for a lookup column (max 50<?= $s->tenant ? ', tenant-scoped' : '' ?>). */
     public function lookup(Request $request, string $field): JsonResponse
     {
+        $unknown = array_diff(array_keys($request->query()), ['search']);
+        if ($unknown !== []) {
+            throw ValidationException::withMessages(array_fill_keys(array_map('strval', $unknown), 'Unknown parameter.'));
+        }
         $input = $request->validate(['search' => ['nullable', 'string', 'max:100']]);
         $search = isset($input['search']) && is_string($input['search']) ? $input['search'] : null;
 
@@ -309,7 +323,7 @@ class <?= $c->controller() ?> extends Controller
 <?php endforeach; ?>
 <?php foreach ($r->columnsWhere(fn ($col) => $col['filter']) as $col): ?>
         if (($value = $request->filter(<?= Php::str($col['name']) ?>)) !== null) {
-            $query->where(<?= $k->q($col['name']) ?>, <?= match ($col['type']) { 'integer' => '(int) $value', 'boolean' => 'filter_var($value, FILTER_VALIDATE_BOOLEAN)', 'lookup' => 'is_numeric($value) ? (int) $value : (string) $value', default => '(string) $value' } ?>);
+            $query->where(<?= $k->q($col['name']) ?>, <?= match ($col['type']) { 'integer' => '(int) $value', 'boolean' => 'filter_var($value, FILTER_VALIDATE_BOOLEAN)', 'lookup' => $k->lookupInt($col) ? '(int) $value' : '(string) $value', default => '(string) $value' } ?>);
         }
 <?php endforeach; ?>
 <?php foreach ($r->filters as $f): ?>
@@ -354,7 +368,7 @@ class <?= $c->controller() ?> extends Controller
      */
     private function latest<?= Illuminate\Support\Str::studly($col['name']) ?>(): Builder
     {
-        return <?= $L ?>::query()->select(<?= Php::str($lr['table'].'.'.$col['latest']['column']) ?>)
+        return <?= $k->related((string) $col['latest']['relation']) ?>->select(<?= Php::str($lr['table'].'.'.$col['latest']['column']) ?>)
             ->whereColumn(<?= Php::str($lr['table'].'.'.$lr['foreign_key']) ?>, <?= $k->q((string) $lr['local_key']) ?>)
             ->orderByDesc(<?= Php::str($lr['table'].'.'.$col['latest']['order_by']) ?>)->limit(1);
     }
@@ -425,8 +439,8 @@ class <?= $c->controller() ?> extends Controller
         }
 <?php endif; ?>
 <?php foreach ($sources as $i => $v): ?>
-<?php $vr = $c->relation((string) $v['relation']); $V = ReportCode::short($vr['model']); $inner = $V.'::query()'.ReportCode::whereMap((array) $v['where']); ?>
-        $query = <?= $v['period_column'] !== null ? 'self::inPeriod('.$inner.', '.Php::str((string) $v['period_column']).', $period)' : $inner ?>->whereIn(<?= Php::str((string) $vr['foreign_key']) ?>, $ids)->toBase();
+<?php $vr = $c->relation((string) $v['relation']); $inner = $k->related((string) $v['relation']).ReportCode::whereMap((array) $v['where']); ?>
+        $query = <?= $v['period_column'] !== null ? 'self::inPeriod('.$inner.', '.Php::str((string) $v['period_column']).', $period)' : $inner ?>->whereIn(<?= Php::str($vr['table'].'.'.$vr['foreign_key']) ?>, $ids)->toBase();
         $value = <?= $v['fn'] === 'count' ? "'count(*)'" : "'sum('.\$query->getGrammar()->wrap(".Php::str((string) $v['column']).").')'" ?>;
         foreach ($query->select([<?= Php::str($vr['foreign_key'].' as row_id') ?>, <?= Php::str($v['match'].' as lookup_id') ?>])->selectRaw($value.' as pivot_value')->groupBy(<?= Php::str((string) $vr['foreign_key']) ?>, <?= Php::str((string) $v['match']) ?>)->get() as $cell) {
             if (is_scalar($cell->row_id) && is_scalar($cell->lookup_id)) {

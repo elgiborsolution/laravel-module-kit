@@ -158,19 +158,19 @@ lists). Error bodies follow the app's `ELGIBOR_RESPONSE_ENVELOPE` switch, as on 
 `kind: report` generates a read-only report over a model the app already has, for example a monthly summary
 with one row per salesman. The kit writes no migration and doesn't touch the model. Example:
 `tests/Fixtures/specs/summary-bk.yaml` (and `sales-activity.yaml` for tenant/date-range/count-pivot paths), a copy of simamat's "Summary BK Salesman" over the source tables in
-`fixture/database/migrations`. `version: 1` and `1.1` are both accepted, and a 1.0 spec generates the same bytes
-as before.
+`fixture/database/migrations`. A report spec needs `version: 1.1`; crud specs accept `1` and `1.1`, and a 1.0 spec
+generates the same bytes as before.
 
 | Key | Meaning |
 |---|---|
 | `kind` | `report` (default `crud`) |
 | `module`, `resource`, `label` | As in crud. `resource` names the files, config and routes: `SummaryBkSalesmen` gives `SummaryBkSalesmenController` and `config/summary-bk-salesmen.php` |
-| `model` | The existing source model (`App\Models\<model>`). It is never migrated or changed, and its own policy is left alone |
+| `model` | The existing source model (`App\Models\<model>`), with an `id` primary key. It is never migrated or changed, and its own policy is left alone. Relations are read through their methods, so a relation's own `where` applies everywhere (aggregates, pivots, `latest`, detail, filters) |
 | `tenant` | Default `true`: the source table needs `tenant_id` and rows are scoped through `TenantResolver`. `false`: central tables |
 | `period` | `type` (`month`: `?period=YYYY-MM`; `date_range`: `?from=&to=`, at most `max_days`, default 366), `required` (default `true`: a missing period is a 422), `default` (`current`\|`previous`, used when `required: false`) |
 | `scope.where[]` | `{column, op, value}` or `{relation, column, op, value}` (`whereHas`), or `{any: [...]}` (OR group). `op`: `= != < <= > >= in not_in null not_null`. A value can be `period_start` or `period_end` with an offset (`period_end+15d`, `period_start-1m`). Every value is bound |
 | `scope.self` | `{user_attribute, column, unless_permission}` (default `ViewAll`). Users without that permission only see rows where `<column>` equals their `<user_attribute>`, on the list, detail and export. With no attribute they see nothing |
-| `columns[]` | `name`, `label`, `type` (`string text integer decimal money percent boolean date datetime email phone lookup`), `search`, `sort`, `filter`, `list` (default `true`; `false` = filter or formula input only), `total`. The source is one of: a source column (default); `latest: {relation, column, order_by}` (newest related row, one subquery); `aggregate: {fn: sum\|count\|avg\|max\|min, relation, column, period_column, where: {col: value}}` (`withSum`/`withCount`/... bound to the period); `formula`; `lookup: {model, label, key, tenant}` (type `lookup`, name ends in `_id`) |
+| `columns[]` | `name`, `label`, `type` (`string text integer decimal money percent boolean date datetime email phone lookup`), `search`, `sort`, `filter`, `list` (default `true`; `false` = filter or formula input only), `total` (sum/count aggregates, and formulas over totalled columns). The source is one of: a source column (default); `latest: {relation, column, order_by}` (newest related row, one subquery); `aggregate: {fn: sum\|count\|avg\|max\|min, relation, column, period_column, where: {col: value}}` (`withSum`/`withCount`/... bound to the period); `formula`; `lookup: {model, label, key, tenant}` (type `lookup`, name ends in `_id`) |
 | `formula` | A fixed grammar, parsed when generating and compiled to PHP, never `eval`'d: `ratio(a, b)`, `percent(a, b)` (0-100), `diff(a, b)`, `sum(a, ...)`, `mean_nonzero(a, ...)`, `min(...)`, `max(...)`, numbers, and numeric columns (formulas can only read formulas declared above them). Dividing by 0 or null gives **0** |
 | `filters[]` | `{name, type: exists, relation, period_column, where, default}`: `?filter[name]=1` keeps rows that have a related row in the period, `0` keeps rows without one, and an absent param applies `default` |
 | `pivot[]` | `{key, group, from, where, label, lookup_key, order_by, tenant, sum_as, value: {fn: sum\|count, relation, column, match, period_column, where}}`: one numeric column per row of the `from` lookup table, under `row.pivot.<key>_<lookup id>`. `sum_as` adds a row column holding the group's sum, which formulas can use |
@@ -195,9 +195,9 @@ error bodies follow `ELGIBOR_RESPONSE_ENVELOPE`:
 | Route | Ability |
 |---|---|
 | `GET /?period=YYYY-MM` (or `from`, `to`) `&page&per_page(<=100)&search&sort=col\|-col&filter[name]=v` | View |
-| `GET /{id}/detail?period&page&per_page`. A row outside the user's scope is a 404 | View |
-| `GET /export?format=csv&<same filters>`: `text/csv`, file `<resource-kebab>-<period>.csv` | Export |
-| `GET /lookups/{field}?search=` -> `[{value, label}]`, max 50 (lookup columns) | View |
+| `GET /{id}/detail?period&page&per_page`. A row outside the user's scope, or a non-integer id when the key is an integer, is a 404 | View |
+| `GET /export?format=csv&<same filters and sort>`: `text/csv`, file `<resource-kebab>-<period>.csv` | Export |
+| `GET /lookups/{field}?search=` -> `[{value, label}]`, max 50 (lookup columns); any other parameter is a 422 | View |
 
 ```json
 {
@@ -222,13 +222,16 @@ then `pivot` when the spec has one. Numbers are JSON numbers: SQL decimals round
 An aggregate or pivot cell with no data is `0`. `meta.pivot` lists every pivot column in order, and every row has
 every key. `meta.totals` appears only when a column has `total: true`; it covers every filtered row, not just the
 page. Detail rows are `{id, <columns>, children: [...]}` with raw column values. CSV columns are the listed
-columns (lookup labels instead of ids), then one `<group>: <label>` per pivot column. Formula-injection guarding
-works as in crud.
+columns (lookup labels instead of ids), then one `<group>: <label>` per pivot column, in the list's sort order.
+Text cells (header included) starting with tab or CR, or with `= + - @` after leading whitespace, get a `'`
+prefix; numbers are written as they are (`-500.50`). A lookup filter takes an integer when the lookup model's key is
+one (`filter[divisi_biaya_id]=abc` is a 422).
 
 Performance: the list runs a fixed number of queries for any page size. That is one paginated select (source
 columns plus `latest`, lookup-label and aggregate subqueries), one count, one totals query, one query per pivot
 group for the columns and one grouped query per distinct pivot value source. The generated test asserts the same
-count for 2 and 15 rows. The export streams `chunkById(500)`, with the same pivot queries per chunk. Put indexes
+count for 2 and 15 rows. The export streams `chunk(500)` in the list's order (sort, then id: stable pages,
+constant memory), with the same pivot queries per chunk. Put indexes
 on the related tables' `(foreign key, period column)`.
 
 ### Security

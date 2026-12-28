@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $sales_id
  * @property string $tanggal
  * @property string $nominal_bk
+ * @property string|null $paid_at
  */
 class AbsenceBk extends Model
 {

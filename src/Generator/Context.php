@@ -55,13 +55,22 @@ final class Context
         return $relations[$key] ?? throw new \LogicException("No facts for relation {$key}");
     }
 
-    /** @return array{table: string, key: string, factory: bool} */
+    /** @return array{table: string, key: string, int: bool, factory: bool} */
     public function table(string $class): array
     {
-        /** @var array<string, array{table: string, key: string, factory: bool}> $tables */
+        /** @var array<string, array{table: string, key: string, int: bool, factory: bool}> $tables */
         $tables = $this->report['tables'] ?? [];
 
         return $tables[$class] ?? throw new \LogicException("No facts for model {$class}");
+    }
+
+    /** kind: report: whether a column holds a time of day (datetime/timestamp), when its table was inspected. */
+    public function isDatetime(string $table, string $column): bool
+    {
+        /** @var array<string, array<string, string>> $types */
+        $types = $this->report['types'] ?? [];
+
+        return preg_match('/datetime|timestamp/i', $types[$table][$column] ?? '') === 1;
     }
 
     public function model(): string
@@ -175,7 +184,9 @@ final class Context
 
     public function header(): string
     {
-        return Php::comment(self::MARKER." from {$this->specName} (module spec v1). Edit freely; regenerating with --force overwrites.");
+        $version = $this->spec->isReport() ? '1.1' : '1'; // crud output stays byte-identical to 1.0
+
+        return Php::comment(self::MARKER." from {$this->specName} (module spec v{$version}). Edit freely; regenerating with --force overwrites.");
     }
 
     /**

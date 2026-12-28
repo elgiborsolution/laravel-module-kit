@@ -55,6 +55,26 @@ final class ReportCode
         return class_basename($class);
     }
 
+    /**
+     * Whether a lookup column holds an integer key (the lookup model's own int primary key).
+     *
+     * @param  array<string, mixed>  $col
+     */
+    public function lookupInt(array $col): bool
+    {
+        /** @var array{model: string, key: string|null} $lookup */
+        $lookup = $col['lookup'];
+        $t = $this->c->table($this->c->reportClass($lookup['model']));
+
+        return ($lookup['key'] ?? $t['key']) === $t['key'] && $t['int'];
+    }
+
+    /** Builder over a source-model relation with the relation method's own constraints, not bound to a parent. */
+    public function related(string $relation): string
+    {
+        return 'Relation::noConstraints(fn () => (new '.self::short($this->sourceClass()).')->'.$relation.'())->getQuery()';
+    }
+
     /** Lookup label key in the response: divisi_biaya_id -> divisi_biaya_label. */
     public static function labelKey(string $name): string
     {

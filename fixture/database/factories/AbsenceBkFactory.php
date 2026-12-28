@@ -16,6 +16,7 @@ class AbsenceBkFactory extends Factory
     {
         return [
             'sales_id' => Sales::factory(), 'tanggal' => now()->format('Y-m-d'), 'nominal_bk' => '50000.00',
+            'paid_at' => now()->format('Y-m-d H:i:s'),
         ];
     }
 }

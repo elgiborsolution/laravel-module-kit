@@ -56,6 +56,7 @@ return new class extends Migration
             $table->foreignId('sales_id')->constrained('sales');
             $table->date('tanggal');
             $table->decimal('nominal_bk', 18, 2)->default(0);
+            $table->dateTime('paid_at')->nullable();
             $table->timestamps();
             $table->index(['sales_id', 'tanggal']);
         });
@@ -87,6 +88,7 @@ return new class extends Migration
             $table->string('customer_name')->nullable();
             $table->date('tanggal');
             $table->decimal('nominal_bk', 18, 2)->default(0);
+            $table->boolean('approved')->default(true);
             $table->timestamps();
             $table->index(['sales_id', 'tanggal']);
         });

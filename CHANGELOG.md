@@ -13,22 +13,28 @@ All notable changes to this project are documented here. Format: [Keep a Changel
   (`exists`), `pivot` (one column per lookup row, `sum_as`), `detail` (paginated, `children`), `export: [csv]`.
 - Generated for reports: index/detail FormRequests that allow-list query parameters (an unknown parameter is a
   422), a controller (aggregates as period-bound subqueries, one grouped query per pivot value source, totals in
-  one query, CSV streamed with `chunkById`, formula-injection-safe cells), a policy registered as Gate abilities
-  (View, ViewAll, Export), routes, config (permissions, menu), a feature test (401/403/422, self scope, period
-  bounds, pivot, totals, search/filter/sort, constant query count for 2 vs 15 rows, CSV, detail 404) and an
-  OpenAPI fragment.
+  one query, CSV streamed in chunks in the list's sort order, formula-injection-safe text cells, numbers
+  unquoted), a policy registered as Gate abilities (View, ViewAll, Export), routes, config (permissions, menu), a
+  feature test (401/403/422, self scope, first/last-day period bounds incl. 23:59:59 on datetime columns,
+  period-relative scope bounds, exact formula values incl. division by 0, pivot, totals with out-of-scope and
+  other-tenant rows, search/filter/sort, constant query count for 2 vs 15 rows, CSV injection cells, detail 404)
+  and an OpenAPI fragment. Relations are read through their methods, so a relation's own `where` applies to
+  aggregates, pivots, `latest` and detail alike.
 - `formula`: a fixed grammar (`ratio`, `percent`, `diff`, `sum`, `mean_nonzero`, `min`, `max`) parsed when
   generating and compiled to PHP, never evaluated at runtime. Dividing by 0 or null gives 0.
-- Generate-time checks against the app for reports, with paths: models, relations (hasMany/hasOne where required),
-  and table columns.
+- Generate-time checks against the app for reports, with paths: models (an `id` primary key), relations
+  (hasMany/hasOne where required), and table columns. `total: true` is only accepted on sum/count aggregates and
+  formulas over totalled columns.
 - `fixture/`: source tables, models, factories and a demo seeder (`SummaryBkSeeder`) for the BK-style report
-  fixture `tests/Fixtures/specs/summary-bk.yaml`, now part of the CI matrix (SQLite, MySQL 8.4, PostgreSQL 16,
+  fixture `tests/Fixtures/specs/summary-bk.yaml` (and `sales-activity.yaml`: tenant, date range, constrained
+  relations, datetime period column), now part of the CI matrix (SQLite, MySQL 8.4, PostgreSQL 16,
   envelope on/off, PHPStan level 8).
 - Golden test: the 1.0 fixture specs generate byte-identical files (`tests/Fixtures/golden`).
 
 ### Changed
 
-- The schema accepts `version: 1.1` (and still `1`) and a `kind` key. Crud specs are validated exactly as before.
+- The schema accepts `version: 1.1` (and still `1`) and a `kind` key; `kind: report` needs `version: 1.1`. Crud
+  specs are validated exactly as before. Generated report files say "module spec v1.1"; crud output is unchanged.
 
 ## [1.0.0] - 2026-12-28
 

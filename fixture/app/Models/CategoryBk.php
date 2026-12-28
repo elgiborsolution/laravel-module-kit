@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $customer_name
  * @property string $tanggal
  * @property string $nominal_bk
+ * @property bool $approved
  */
 class CategoryBk extends Model
 {

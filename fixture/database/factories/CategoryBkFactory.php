@@ -17,7 +17,7 @@ class CategoryBkFactory extends Factory
     {
         return [
             'sales_id' => Sales::factory(), 'ketentuan_name_id' => KetentuanBkName::factory(), 'kelompok_produk' => 'Semen',
-            'customer_name' => fake()->company(), 'tanggal' => now()->format('Y-m-d'), 'nominal_bk' => '25000.00',
+            'customer_name' => fake()->company(), 'tanggal' => now()->format('Y-m-d'), 'nominal_bk' => '25000.00', 'approved' => true,
         ];
     }
 }

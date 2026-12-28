@@ -179,7 +179,7 @@ final class OpenApi
             ['name' => 'sort', 'in' => 'query', 'schema' => ['type' => 'string', 'enum' => array_merge($sorts, array_map(fn ($v) => '-'.$v, $sorts))]],
         ]);
         foreach ($r->columnsWhere(fn ($col) => $col['filter']) as $col) {
-            $query[] = ['name' => "filter[{$col['name']}]", 'in' => 'query', 'schema' => self::reportScalar($col['type'])];
+            $query[] = ['name' => "filter[{$col['name']}]", 'in' => 'query', 'schema' => $col['type'] === 'lookup' && ! $k->lookupInt($col) ? ['type' => 'string'] : self::reportScalar($col['type'])];
         }
         foreach ($r->filters as $f) {
             $query[] = ['name' => "filter[{$f['name']}]", 'in' => 'query', 'schema' => ['type' => 'boolean', 'description' => "{$f['label']}: 1 = with a {$f['relation']} row, 0 = without".($f['default'] !== null ? '; default '.($f['default'] ? '1' : '0') : '')]];
@@ -193,7 +193,7 @@ final class OpenApi
         ])]];
         if ($s->exportCsv) {
             $paths["{$base}/export"] = ['get' => $op("Export {$s->plural} (CSV)", 'Export', [
-                'description' => 'Same scope, filters and search as the list (page/per_page ignored). Columns: the listed columns (lookup labels), then one per pivot column ("<group>: <label>"). Cells starting with = + - @ tab or CR are prefixed with a quote. File name '.$s->slug().'-<period>.csv.',
+                'description' => 'Same scope, filters, search and sort as the list (page/per_page ignored). Columns: the listed columns (lookup labels), then one per pivot column ("<group>: <label>"). Text cells starting with tab or CR, or with = + - @ after leading whitespace, are prefixed with a quote; numbers are written as they are. File name '.$s->slug().'-<period>.csv.',
                 'parameters' => array_merge($query, [['name' => 'format', 'in' => 'query', 'schema' => ['type' => 'string', 'enum' => ['csv']]]]),
                 'responses' => ['200' => ['description' => 'Streamed CSV', 'content' => ['text/csv' => ['schema' => ['type' => 'string']]]]] + $errors,
             ])];
@@ -201,7 +201,7 @@ final class OpenApi
         if ($r->detail !== null) {
             $paths["{$base}/{id}/detail"] = ['get' => $op("Detail of one {$s->singular} row", 'View', [
                 'description' => "The row's {$r->detail['relation']}".($r->detail['period_column'] !== null ? ' in the period' : '').', paginated'.($r->detail['children'] !== null ? ", each with children ({$r->detail['children']['relation']})" : '').'. Values are raw column values.',
-                'parameters' => array_merge([['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => ['integer', 'string']]]], $period, $pageParams),
+                'parameters' => array_merge([['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => (bool) ($c->report['source']['int'] ?? false) ? ['type' => 'integer'] : ['type' => 'string']]], $period, $pageParams),
                 'responses' => ['200' => ['description' => 'Page'] + $json($page("{$b}DetailRow", "{$b}DetailMeta"))] + $errors + ['404' => ['description' => 'Unknown id or a row outside the user\'s scope']],
             ])];
         }
@@ -212,6 +212,7 @@ final class OpenApi
                     ['name' => 'field', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'enum' => array_column($lookups, 'name')]],
                     ['name' => 'search', 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 100]],
                 ],
+                'description' => 'search is the only query parameter (anything else is a 422).',
                 'responses' => ['200' => ['description' => 'Max 50 options'] + $json(['type' => 'object', 'properties' => ['data' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['value' => [], 'label' => []]]]]])] + $errors,
             ])];
         }
