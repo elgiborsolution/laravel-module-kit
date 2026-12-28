@@ -17,7 +17,8 @@ cd "$APP"
 SIBLINGS=("elgibor-solution/laravel-support:^1.3")
 
 composer config repositories.module-kit "{\"type\": \"path\", \"url\": \"$KIT\", \"options\": {\"symlink\": false}}"
-composer require --no-interaction --no-progress --no-update "${SIBLINGS[@]}"
-composer require --dev --no-interaction --no-progress -W elgibor-solution/laravel-module-kit:@dev larastan/larastan:^3.0
+composer require --no-interaction --no-update "${SIBLINGS[@]}"
+composer require --dev --no-interaction --no-update elgibor-solution/laravel-module-kit:@dev larastan/larastan:^3.0
+composer update --no-interaction --no-progress -W elgibor-solution/laravel-module-kit larastan/larastan "${SIBLINGS[@]%%:*}"
 cp -n .env.example .env
 php artisan key:generate --ansi
