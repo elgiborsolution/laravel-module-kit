@@ -22,7 +22,7 @@ return new class extends Migration
     public function up(): void
     {
         if (Schema::hasTable(<?= $t ?>)) {
-            return;
+            throw new \RuntimeException(<?= Php::str("Table {$s->table} already exists (created outside this migration); choose another module table or drop it first.") ?>);
         }
 
         Schema::create(<?= $t ?>, function (Blueprint $table) {

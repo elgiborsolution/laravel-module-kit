@@ -21,7 +21,6 @@ class WorkflowGenerationTest extends TestCase
         $files = $this->generate(self::spec('salesman.yaml'));
 
         $this->assertArrayHasKey('database/seeders/SalesmanWorkflowSeeder.php', $files);
-        $this->assertArrayHasKey('app/Providers/ApprovalResolversServiceProvider.php', $files);
         $listener = $files['app/Listeners/SalesmanApprovalListener.php'] ?? '';
         $this->assertStringContainsString("Lifecycle::asSystem(fn () => \$salesman->startLifecycle())", $listener);
         $this->assertStringContainsString('UserProvisioner::provisionFor($salesman, self::PROVISION_USER, $salesman->tenant_id)', $listener);
@@ -48,16 +47,15 @@ class WorkflowGenerationTest extends TestCase
         $this->assertStringContainsString("Sequence::next('SLS/{YEAR}/{SEQ:5}', tenant: \$salesman->tenant_id)", $files['app/Listeners/SalesmanApprovalListener.php']);
     }
 
-    public function test_the_shared_resolver_provider_is_the_same_for_every_module(): void
+    public function test_workflow_type_is_the_approvable_types_key(): void
     {
-        $data = Yaml::parseFile(self::spec('salesman.yaml'));
-        $data['model'] = 'Agent';
-        $data['table'] = 'agents';
-        $data['resource'] = 'Agents';
-        $other = $this->generate($this->write($data));
+        $this->assertStringContainsString("public const APPROVAL_TYPE = 'salesman';", $this->generate(self::spec('salesman.yaml'))['app/Models/Salesman.php']);
 
-        $path = 'app/Providers/ApprovalResolversServiceProvider.php';
-        $this->assertSame($this->generate(self::spec('salesman.yaml'))[$path], $other[$path]);
+        $data = Yaml::parseFile(self::spec('salesman.yaml'));
+        $data['workflow']['type'] = 'sales-agent';
+        $files = $this->generate($this->write($data));
+        $this->assertStringContainsString("public const APPROVAL_TYPE = 'sales-agent';", $files['app/Models/Salesman.php']);
+        $this->assertStringContainsString("Salesman::APPROVAL_TYPE => ['model' => Salesman::class, 'tenant_column' => 'tenant_id']", $files['app/Providers/SalesmanServiceProvider.php']);
     }
 
     /** @return array<string, string> path => contents */

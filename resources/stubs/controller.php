@@ -80,7 +80,11 @@ namespace <?= $ns ?>;
 
 /**
  * <?= Php::comment($s->plural) ?> API. Every route is authorized by its `can:` middleware (policy: permission from
+<?php if ($s->tenant): ?>
  * config('<?= $s->key() ?>.permissions') + same tenant); another tenant's row is a 404 (route binding).
+<?php else: ?>
+ * config('<?= $s->key() ?>.permissions')). tenant: false, so every tenant sees and edits the same rows.
+<?php endif; ?>
  * <?= $c->header() ?>
 
  */
@@ -139,8 +143,8 @@ class <?= $c->controller() ?> extends Controller
     public function update(Update<?= $m ?>Request $request, <?= $m ?> <?= $v ?>): JsonResponse
     {
 <?php if ($s->workflow !== null): ?>
-        if (<?= $v ?>->approval_status === 'pending_approval') {
-            abort(409, 'The record is awaiting approval.'); // approvers review what was submitted
+        if (in_array(<?= $v ?>->approval_status, ['pending_approval', 'approved'], true)) {
+            abort(409, 'A record awaiting or past approval cannot be edited.'); // approvers decide on what was submitted
         }
 <?php endif; ?>
         DB::transaction(function () use ($request, <?= $v ?>) {
@@ -290,7 +294,7 @@ class <?= $c->controller() ?> extends Controller
     private function options(QueryBuilder $query, string $key, string $label, ?string $search): array
     {
         if ($search !== null) {
-            $query->whereLike($label, '%'.addcslashes($search, '\\%_').'%');
+            self::contains($query, $label, $search);
         }
 
         return array_values($query->orderBy($label)->limit(50)->get([$key.' as value', $label.' as label'])
@@ -332,10 +336,9 @@ class <?= $c->controller() ?> extends Controller
 <?php endif; ?>
 <?php if ($searchable !== []): ?>
         if (($search = $request->search()) !== null) {
-            $like = '%'.addcslashes($search, '\\%_').'%';
-            $query->where(function (Builder $q) use ($like) {
+            $query->where(function (Builder $q) use ($search) {
 <?php foreach ($searchable as $i => $f): ?>
-                $q-><?= $i === 0 ? 'whereLike' : 'orWhereLike' ?>(<?= Php::str($f->name) ?>, $like);
+                self::contains($q, <?= Php::str($f->name) ?>, $search<?= $i === 0 ? '' : ", 'or'" ?>);
 <?php endforeach; ?>
             });
         }
@@ -343,6 +346,19 @@ class <?= $c->controller() ?> extends Controller
 
         return $query->orderBy($request->sortColumn(), $request->sortDirection())->orderBy('id', $request->sortDirection());
     }
+<?php if ($searchable !== [] || $s->lookups() !== []): ?>
+
+    /**
+     * Case-insensitive "contains" with % and _ taken literally: LIKE ... ESCAPE '\' on every driver (SQLite has no
+     * default escape character).
+     *
+     * @param  Builder<<?= $m ?>>|<?= $s->lookups() !== [] ? 'QueryBuilder' : '\\Illuminate\\Database\\Query\\Builder' ?>  $query
+     */
+    private static function contains(Builder|<?= $s->lookups() !== [] ? 'QueryBuilder' : '\\Illuminate\\Database\\Query\\Builder' ?> $query, string $column, string $search, string $boolean = 'and'): void
+    {
+        $query->whereRaw('lower('.DB::getQueryGrammar()->wrap($column).') like ? escape ?', ['%'.addcslashes(mb_strtolower($search), '\\%_').'%', '\\'], $boolean);
+    }
+<?php endif; ?>
 <?php if ($s->attachments !== []): ?>
 
     /** Store uploaded files (one per type); on update a new file replaces the previous one. */

@@ -9,10 +9,10 @@ use Illuminate\Support\Str;
  *
  * @phpstan-type NumberSpec array{field: string, format: string, on: string}
  * @phpstan-type Stage array{key: string, label: string, permission: string, approvers: string, checklist: list<string>, reason_required_on_reject: bool, reason_required_on_return: bool, allow_return: bool}
- * @phpstan-type WorkflowSpec array{submit_on_create: bool, max_resubmits: int|null, stages: list<Stage>}
+ * @phpstan-type WorkflowSpec array{type: string, submit_on_create: bool, max_resubmits: int|null, stages: list<Stage>}
  * @phpstan-type Transition array{action: string, from: list<string>, to: string, reason_required: bool}
  * @phpstan-type LifecycleSpec array{field: string, initial: string, states: list<string>, transitions: list<Transition>}
- * @phpstan-type ProvisionSpec array{username: string, name: string, email: string|null, roles: list<string>, activation_channels: list<string>, match: string|null, force_link: bool}
+ * @phpstan-type ProvisionSpec array{columns: array<string, string>, roles: list<string>, activation_channels: list<string>, match: string|null, force_link: bool}
  * @phpstan-type NotificationSpec array{to: string, channels: list<string>, template: string}
  * @phpstan-type MenuSpec array{key: string, parent: string|null, label: string, icon: string|null, order: int|null}
  */
@@ -93,9 +93,10 @@ final class ModuleSpec
     }
 
     /** approval-flow approvable alias: Salesman -> salesman. */
+    /** approvable_types key: workflow.type, default the kebab-case model name. */
     public function alias(): string
     {
-        return Str::kebab($this->model);
+        return $this->workflow['type'] ?? Str::kebab($this->model);
     }
 
     /** Route parameter / variable: Salesman -> salesman, SalesArea -> salesArea. */

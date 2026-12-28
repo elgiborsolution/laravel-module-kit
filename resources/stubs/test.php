@@ -30,6 +30,8 @@ if ($wf !== null) {
     }
     if ($s->provisionUser !== null) {
         $uses[] = 'ElgiborSolution\\Authentication\\Testing\\UserProvisionerFake';
+        $uses[] = 'ElgiborSolution\\Authentication\\Facades\\UserProvisioner';
+        $uses[] = 'ElgiborSolution\\Authentication\\Models\\Role';
     }
     if (isset($events['ApprovalCompleted'])) {
         $uses[] = 'ESolution\\ApprovalFlow\\Events\\ApprovalCompleted';
@@ -74,10 +76,6 @@ class <?= $m ?>Test extends TestCase
 
     private AttachmentsFake $files;
 <?php endif; ?>
-<?php if ($s->provisionUser !== null): ?>
-
-    private UserProvisionerFake $provisioner;
-<?php endif; ?>
 <?php if ($superiorStage): ?>
 
     /** Returned by the requester_superior resolver registered in setUp(). */
@@ -101,9 +99,6 @@ class <?= $m ?>Test extends TestCase
 <?php if ($s->notifications !== []): ?>
         Notification::fake();
 <?php endif; ?>
-<?php if ($s->provisionUser !== null): ?>
-        $this->provisioner = UserProvisionerFake::fake();
-<?php endif; ?>
 <?php endif; ?>
     }
 <?php endif; ?>
@@ -125,6 +120,10 @@ class <?= $m ?>Test extends TestCase
         $this->send($nobody, 'DELETE', $this->uri($row))->assertForbidden();
 <?php if ($wf !== null): ?>
         $this->send($nobody, 'POST', $this->uri($row).'/submit')->assertForbidden();
+<?php endif; ?>
+<?php if ($s->lifecycle !== null): ?>
+        $this->send($nobody, 'POST', $this->uri($row).'/transitions', ['action' => <?= Php::str($s->lifecycle['transitions'][0]['action']) ?>, 'reason' => 'x'])->assertForbidden();
+        $this->send($nobody, 'GET', $this->uri($row).'/transitions')->assertForbidden();
 <?php endif; ?>
 <?php if ($s->exportCsv): ?>
         $this->send($nobody, 'GET', self::URI.'/export')->assertForbidden();
@@ -391,6 +390,7 @@ $tr = array_values(array_filter($lc['transitions'], fn ($t) => in_array($lc['ini
         $found = $this->ids($this->send($user, 'GET', self::URI.'?'.http_build_query(['search' => $a-><?= $search->name ?>]))->assertOk());
         $this->assertContains($a->id, $found);
         $this->assertNotContains($b->id, $found);
+        $this->assertSame([], $this->ids($this->send($user, 'GET', self::URI.'?search=%25')->assertOk())); // % is literal
 <?php endif; ?>
 <?php if ($filter !== null): ?>
 
@@ -436,10 +436,19 @@ $tr = array_values(array_filter($lc['transitions'], fn ($t) => in_array($lc['ini
 
         $res = $this->send($user, 'GET', self::URI.'/export')->assertOk();
         $this->assertStringStartsWith('text/csv', (string) $res->headers->get('Content-Type'));
-        $lines = array_values(array_filter(explode("\n", (string) $res->streamedContent())));
-        $this->assertCount(2, $lines); // header + the tenant's one row
+        $csv = fopen('php://memory', 'r+');
+        $this->assertIsResource($csv);
+        fwrite($csv, (string) $res->streamedContent());
+        rewind($csv);
+        $rows = [];
+        while (($cells = fgetcsv($csv, null, ',', '"', '')) !== false) {
+            $rows[] = $cells;
+        }
+        $this->assertCount(2, $rows); // header + the tenant's one row
 <?php if ($plain !== null): ?>
-        $this->assertStringContainsString('\'=HYPERLINK', $lines[1]); // formula neutralised
+        $column = array_search(<?= Php::str($plain->label) ?>, $rows[0], true);
+        $this->assertIsInt($column);
+        $this->assertSame('\'=HYPERLINK("x")', $rows[1][$column]); // formula neutralised
 <?php endif; ?>
     }
 <?php endif; ?>
@@ -482,6 +491,9 @@ $n = $s->notifications;
     public function test_<?= $wf['submit_on_create'] ? 'create_submits_the_row' : 'submit_sends_the_row' ?>_for_approval(): void
     {
         $approvers = $this->approvers();
+<?php if ($s->tenant && $first['approvers'] === 'permission'): ?>
+        $foreign = $this->actor([<?= Php::str($perm($first)) ?>], '2'); // same permission, another tenant
+<?php endif; ?>
         $requester = $this->actor(['create', 'edit']);
 <?php if ($wf['submit_on_create']): ?>
         $res = $this->send($requester, 'POST', self::URI, $this->payload())->assertCreated()->assertJsonPath('data.approval_status', 'pending_approval');
@@ -493,6 +505,9 @@ $n = $s->notifications;
 <?php endif; ?>
 
         $this->task($row, $approvers[0]); // the first stage's approver has the task
+<?php if ($s->tenant && $first['approvers'] === 'permission'): ?>
+        $this->assertFalse(ApprovalTask::query()->where('assignee_id', (string) $foreign->getKey())->exists());
+<?php endif; ?>
 <?php if ($s->lifecycle !== null): ?>
         $this->assertNull($row-><?= $s->lifecycle['field'] ?>); // starts on approval
 <?php endif; ?>
@@ -503,21 +518,31 @@ $n = $s->notifications;
         Notification::assertSentTo($approvers[0], <?= $m ?>Submitted::class);
 <?php endif; ?>
         $this->send($requester, 'POST', $this->uri($row).'/submit')->assertStatus(409); // one open request per row
+
+        // Timeline under the registered approvable type (workflow.type).
+        $timeline = '/api/approval/subjects/'.<?= $m ?>::APPROVAL_TYPE.'/'.$row->id;
+        $this->app['auth']->forgetGuards();
+        $this->getJson($timeline, $this->bearer($requester))->assertOk()->assertJsonPath('data.subject.type', <?= $m ?>::APPROVAL_TYPE);
+<?php if ($s->tenant): ?>
+        $this->app['auth']->forgetGuards();
+        $this->getJson($timeline, $this->bearer($this->actor(['view'], '2')))->assertNotFound();
+<?php endif; ?>
     }
 
     public function test_approval_runs_every_stage_in_order(): void
     {
+<?php if ($s->provisionUser !== null): ?>
+        $provisioner = UserProvisionerFake::fake();
+<?php endif; ?>
         $approvers = $this->approvers();
         $requester = $this->actor(['create', 'edit']);
         $row = $this->created($requester);
 
-<?php foreach ($stages as $i => $stage): ?>
-        $task = $this->task($row, $approvers[<?= $i ?>]);
-<?php if ($stage['checklist'] !== []): ?>
-        $this->approval($approvers[<?= $i ?>], $task->instance_id.'/approve', ['task_id' => $task->id])->assertUnprocessable(); // checklist required
+<?php if ($first['checklist'] !== []): ?>
+        $task = $this->task($row, $approvers[0]);
+        $this->approval($approvers[0], $task->instance_id.'/approve', ['task_id' => $task->id])->assertUnprocessable(); // checklist required
 <?php endif; ?>
-        $this->approval($approvers[<?= $i ?>], $task->instance_id.'/approve', ['task_id' => $task->id<?= $stage['checklist'] !== [] ? ", 'checklist' => ".$checklist($stage) : '' ?>])->assertOk();
-<?php endforeach; ?>
+        $this->approveAll($row, $approvers);
 
         $row->refresh();
         $this->assertSame('approved', $row->approval_status);
@@ -528,12 +553,63 @@ $n = $s->notifications;
         $this->assertMatchesRegularExpression(<?= Php::str(Code::numberRegex($s->number['format'])) ?>, (string) $row-><?= $s->number['field'] ?>);
 <?php endif; ?>
 <?php if ($s->provisionUser !== null): ?>
-        $this->provisioner->assertProvisionedFor($row);
+        $provisioner->assertProvisionedFor($row);
 <?php endif; ?>
 <?php if (isset($n['approved'])): ?>
         Notification::assertSentTo($requester, <?= $m ?>Approved::class);
 <?php endif; ?>
+        $this->send($requester, 'PUT', $this->uri($row), $this->payload())->assertStatus(409); // approved rows are final
+        $this->send($this->actor(['delete']), 'DELETE', $this->uri($row))->assertStatus(409);
     }
+<?php if ($s->provisionUser !== null): ?>
+<?php $pu = $s->provisionUser; ?>
+
+    public function test_approval_provisions_a_user_account_pending_activation(): void
+    {
+<?php foreach ($pu['roles'] as $role): ?>
+        Role::query()->firstOrCreate(['role_name' => <?= Php::str($role) ?>], ['is_active' => true]);
+<?php endforeach; ?>
+        $approvers = $this->approvers();
+        $row = $this->created($this->actor(['create', 'edit']));
+
+        $this->approveAll($row, $approvers); // the real UserProvisioner
+
+        $user = UserProvisioner::userFor($row->refresh());
+        $this->assertInstanceOf(<?= $u ?>::class, $user);
+        $this->assertTrue(UserProvisioner::isPending($user));
+<?php foreach ($pu['columns'] as $column => $source): ?>
+        $this->assertSame((string) $row-><?= $source ?>, (string) $user->getAttribute(<?= Php::str($column) ?>));
+<?php endforeach; ?>
+<?php if ($s->tenant): ?>
+        $this->assertSame($row->tenant_id, (string) $user->getAttribute('tenant_id'));
+<?php endif; ?>
+    }
+<?php if (isset($pu['columns']['email'])): ?>
+
+    public function test_a_refused_user_account_still_completes_the_approval(): void
+    {
+<?php foreach ($pu['roles'] as $role): ?>
+        Role::query()->firstOrCreate(['role_name' => <?= Php::str($role) ?>], ['is_active' => true]);
+<?php endforeach; ?>
+        $approvers = $this->approvers();
+        $requester = $this->actor(['create', 'edit']);
+        $row = $this->created($requester);
+        <?= $u ?>::factory()->create(['email' => $row-><?= $pu['columns']['email'] ?>, 'tenant_id' => '1']); // the identifier is taken: 409
+
+        $this->approveAll($row, $approvers);
+
+        $row->refresh();
+        $this->assertSame('approved', $row->approval_status);
+<?php if ($s->lifecycle !== null): ?>
+        $this->assertSame(<?= Php::str($s->lifecycle['initial']) ?>, $row-><?= $s->lifecycle['field'] ?>);
+<?php endif; ?>
+        $this->assertNull(UserProvisioner::userFor($row));
+<?php if (isset($n['approved'])): ?>
+        Notification::assertSentTo($requester, <?= $m ?>Approved::class, fn (<?= $m ?>Approved $n): bool => str_starts_with((string) $n->reason, 'User account not created'));
+<?php endif; ?>
+    }
+<?php endif; ?>
+<?php endif; ?>
 
     public function test_rejection_<?= $first['reason_required_on_reject'] ? 'needs_a_reason_and_' : '' ?>allows_a_new_submit(): void
     {
@@ -595,7 +671,11 @@ $n = $s->notifications;
 
     public function test_completed_event_is_applied_once<?= $s->tenant ? '_and_only_in_its_tenant' : '' ?>(): void
     {
-        $row = <?= $m ?>::factory()->create(['approval_status' => 'approved'<?= $s->lifecycle !== null ? ', '.Php::str($s->lifecycle['field']).' => null' : '' ?>]);
+<?php if ($s->provisionUser !== null): ?>
+        UserProvisionerFake::fake();
+<?php endif; ?>
+        $requester = $this->actor([]);
+        $row = <?= $m ?>::factory()->create(['approval_status' => 'approved', 'created_by' => $requester->id<?= $s->lifecycle !== null ? ', '.Php::str($s->lifecycle['field']).' => null' : '' ?>]);
         $listener = app(<?= $c->listener() ?>::class);
         $event = fn (?string $tenant): ApprovalCompleted => new ApprovalCompleted('instance-1', $row->getMorphClass(), (string) $row->id, 'approved', null, $tenant);
 <?php if ($s->tenant): ?>
@@ -622,6 +702,9 @@ $n = $s->notifications;
 <?php if ($onApproved): ?>
         $this->assertNotNull($number);
         $this->assertSame($number, $row-><?= $s->number['field'] ?>);
+<?php endif; ?>
+<?php if (isset($n['approved'])): ?>
+        Notification::assertSentToTimes($requester, <?= $m ?>Approved::class, 1);
 <?php endif; ?>
     }
 <?php endif; ?>
@@ -675,6 +758,19 @@ foreach ($stages as $stage) {
         $this->assertInstanceOf(ApprovalTask::class, $task, 'the approver has no pending task');
 
         return $task;
+    }
+
+    /**
+     * Every stage approves in order (required checklist items valid).
+     *
+     * @param  array{<?= implode(', ', array_fill(0, count($stages), $u)) ?>}  $approvers
+     */
+    private function approveAll(<?= $m ?> $row, array $approvers): void
+    {
+<?php foreach ($stages as $i => $stage): ?>
+        $task = $this->task($row, $approvers[<?= $i ?>]);
+        $this->approval($approvers[<?= $i ?>], $task->instance_id.'/approve', ['task_id' => $task->id<?= $stage['checklist'] !== [] ? ", 'checklist' => ".$checklist($stage) : '' ?>])->assertOk();
+<?php endforeach; ?>
     }
 
     /**

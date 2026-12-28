@@ -11,7 +11,7 @@ fields:
   - { name: nik, type: string, length: 16, rules: [required, 'digits:16'], unique: true, label: NIK, list: true, search: true }
   - { name: name, type: string, length: 100, rules: [required], list: true, search: true, sort: true }
   - { name: phone, type: phone, rules: [required], unique: true, list: true }
-  - { name: email, type: email, unique: true }
+  - { name: email, type: email, rules: [required], unique: true }   # users.email is NOT NULL (provision_user)
   - { name: birth_date, type: date }
   - { name: gender, type: enum, options: { L: Laki-laki, P: Perempuan }, filter: true }
   - { name: company_id, type: lookup, lookup: { model: App\Models\Company, label: name }, rules: [required], filter: true }
@@ -35,7 +35,8 @@ lifecycle:                   # support HasLifecycle, applies after approval
     - { action: Activate, from: [idle], to: active }
     - { action: Resign, from: [active, idle], to: resigned, reason_required: true }
 on_approved:
-  provision_user: { username: phone, name: name, email: email, roles: [Salesman], activation_channels: [whatsapp, esolution-email] }
+  provision_user: { phone_number: phone, name: name, email: email,   # users column: Salesman field
+    roles: [Salesman], activation_channels: [whatsapp, esolution-email] }
 notifications:
   submitted: { to: approvers, channels: [database] }
   approved:  { to: requester, channels: [database, whatsapp] }

@@ -143,6 +143,13 @@ final class SpecLoader
 
         if ($d['model'] === 'User') {
             $e[] = 'model: User is the auth model; choose another name';
+        } elseif (in_array($d['model'], self::RESERVED_MODELS, true)) {
+            $e[] = "model: '{$d['model']}' is reserved (framework or package class)";
+        }
+        $table = (string) $d['table'];
+        if (in_array($table, self::RESERVED_TABLES, true) || in_array(str_replace('_', '-', $table), self::RESERVED_CONFIG, true)
+            || array_filter(self::RESERVED_TABLE_PREFIXES, fn (string $p) => str_starts_with($table, $p)) !== []) {
+            $e[] = "table: '{$table}' is reserved (framework/package table, or its config/routes file name)";
         }
 
         foreach ($fields as $i => $f) {
@@ -290,6 +297,9 @@ final class SpecLoader
         $actions = array_fill_keys(ModuleSpec::CRUD, 'CRUD permission');
         $workflow = $d['workflow'] ?? null;
         if (is_array($workflow)) {
+            if (! isset($workflow['type']) && preg_match('/^[a-z][a-z0-9-]{0,63}$/', Str::kebab((string) $d['model'])) !== 1) {
+                $e[] = 'workflow.type: the kebab-case model name is too long; set workflow.type';
+            }
             $keys = [];
             foreach ((array) $workflow['stages'] as $i => $s) {
                 $p = "workflow.stages[{$i}]";
@@ -349,14 +359,11 @@ final class SpecLoader
             if (! is_array($workflow)) {
                 $e[] = 'on_approved: needs a workflow';
             }
-            foreach (['username', 'name', 'email'] as $key) {
-                if (! isset($provision[$key])) {
-                    continue;
-                }
-                if (self::privilegedUserColumn((string) $provision[$key])) {
-                    $e[] = "on_approved.provision_user.{$key}: '{$provision[$key]}' is a privileged user column";
-                } elseif (! isset($byName[$provision[$key]])) {
-                    $e[] = "on_approved.provision_user.{$key}: '{$provision[$key]}' is not a field";
+            foreach (array_diff_key($provision, array_flip(self::PROVISION_OPTIONS)) as $column => $source) {
+                if (self::privilegedUserColumn((string) $column)) {
+                    $e[] = "on_approved.provision_user.{$column}: '{$column}' is a privileged user column";
+                } elseif (! isset($byName[$source])) {
+                    $e[] = "on_approved.provision_user.{$column}: '{$source}' is not a field";
                 }
             }
             if (isset($provision['match']) && ! isset($provision[$provision['match']])) {
@@ -432,6 +439,7 @@ final class SpecLoader
                 ];
             }
             $workflow = [
+                'type' => (string) ($d['workflow']['type'] ?? Str::kebab((string) $d['model'])),
                 'submit_on_create' => (bool) ($d['workflow']['submit_on_create'] ?? true),
                 'max_resubmits' => isset($d['workflow']['max_resubmits']) ? (int) $d['workflow']['max_resubmits'] : null,
                 'stages' => $stages,
@@ -456,7 +464,7 @@ final class SpecLoader
         if (isset($d['on_approved']['provision_user'])) {
             $p = $d['on_approved']['provision_user'];
             $provision = [
-                'username' => (string) $p['username'], 'name' => (string) $p['name'], 'email' => isset($p['email']) ? (string) $p['email'] : null,
+                'columns' => array_map('strval', array_diff_key($p, array_flip(self::PROVISION_OPTIONS))),
                 'roles' => array_values(array_map('strval', (array) $p['roles'])),
                 'activation_channels' => array_values(array_map('strval', (array) ($p['activation_channels'] ?? []))),
                 'match' => isset($p['match']) ? (string) $p['match'] : null,
@@ -519,6 +527,24 @@ final class SpecLoader
     {
         return trim((string) preg_replace('/[^a-z0-9.]+/', '-', strtolower($parent)), '-.');
     }
+
+    /** Framework and elgibor package tables a module must not take over. */
+    private const RESERVED_TABLES = ['users', 'password_reset_tokens', 'password_resets', 'sessions', 'cache', 'cache_locks',
+        'jobs', 'job_batches', 'failed_jobs', 'migrations', 'notifications', 'personal_access_tokens', 'roles', 'permissions',
+        'role_permissions', 'menu_items', 'user_activations', 'user_provisions', 'attachments', 'sequences'];
+
+    private const RESERVED_TABLE_PREFIXES = ['approval_', 'oauth_', 'elgibor_', 'telescope_', 'pulse_'];
+
+    /** config/<name>.php and routes/<name>.php files of the framework and the packages (name = table, _ as -). */
+    private const RESERVED_CONFIG = ['app', 'auth', 'broadcasting', 'cache', 'cors', 'database', 'filesystems', 'hashing',
+        'logging', 'mail', 'queue', 'sanctum', 'passport', 'services', 'session', 'view', 'web', 'api', 'console', 'channels',
+        'module-kit', 'approval-flow', 'authentication', 'attachments', 'elgibor'];
+
+    /** Model names that clash with framework/package classes apps import next to App\Models. */
+    private const RESERVED_MODELS = ['App', 'Model', 'Role', 'Permission', 'Attachment', 'Notification', 'Sequence', 'Menu', 'MenuItem'];
+
+    /** provision_user keys that are options, not users columns. */
+    private const PROVISION_OPTIONS = ['roles', 'activation_channels', 'match', 'force_link'];
 
     /** Columns UserProvisioner refuses to fill (laravel-authentication 3.2); the provision map must not read them either. */
     private static function privilegedUserColumn(string $name): bool

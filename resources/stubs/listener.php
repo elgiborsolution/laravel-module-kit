@@ -30,6 +30,10 @@ if ($completed && $s->lifecycle !== null) {
 }
 if ($completed && $s->provisionUser !== null) {
     $uses[] = 'ElgiborSolution\\Authentication\\Facades\\UserProvisioner';
+    $uses[] = 'ElgiborSolution\\Authentication\\Provisioning\\UserProvisioningException';
+}
+if ($completed && isset($n['approved'])) {
+    $uses[] = 'Illuminate\\Support\\Facades\\Cache';
 }
 if (isset($events['ApprovalSubmitted'])) {
     $uses[] = 'ESolution\\ApprovalFlow\\Models\\ApprovalTask';
@@ -37,8 +41,8 @@ if (isset($events['ApprovalSubmitted'])) {
 $provision = null;
 if ($s->provisionUser !== null) {
     $p = $s->provisionUser;
-    $provision = array_filter([
-        'username' => $p['username'], 'name' => $p['name'], 'email' => $p['email'], 'roles' => $p['roles'],
+    $provision = $p['columns'] + array_filter([
+        'roles' => $p['roles'],
         'activation_channels' => $p['activation_channels'] !== [] ? $p['activation_channels'] : null,
         'match' => $p['match'], 'force_link' => $p['force_link'] ? true : null,
     ], fn ($value) => $value !== null);
@@ -63,7 +67,7 @@ class <?= $c->listener() ?>
 
 {
 <?php if ($provision !== null): ?>
-    /** on_approved.provision_user: user column => <?= $m ?> attribute, plus role and activation channels. */
+    /** on_approved.provision_user: users column => <?= $m ?> attribute, plus role and activation channels. */
     public const PROVISION_USER = <?= Php::block($provision, 4) ?>;
 
 <?php endif; ?>
@@ -86,9 +90,12 @@ class <?= $c->listener() ?>
     /** Every stage approved<?= $s->lifecycle !== null ? ': start the lifecycle' : '' ?><?= $numberOnApproved ? ', assign the number' : '' ?><?= $provision !== null ? ', provision the user' : '' ?><?= isset($n['approved']) ? ', tell the requester' : '' ?>. */
     public function completed(ApprovalCompleted $event): void
     {
+<?php if ($provision !== null): ?>
+        $provisioning = null; // why the user account was not created, if it was not
+<?php endif; ?>
 <?php if ($stateWork): ?>
         // One short transaction; the row lock serialises a redelivered event, and each step checks it is not done yet.
-        <?= $v ?> = DB::transaction(function () use ($event) {
+        <?= $v ?> = DB::transaction(function () use ($event<?= $provision !== null ? ', &$provisioning' : '' ?>) {
             <?= $v ?> = $this->subject($event, true);
             if (<?= $v ?> === null) {
                 return null;
@@ -99,7 +106,13 @@ class <?= $c->listener() ?>
             }
 <?php endif; ?>
 <?php if ($provision !== null): ?>
-            UserProvisioner::provisionFor(<?= $v ?>, self::PROVISION_USER<?= $s->tenant ? ", {$v}->tenant_id" : '' ?>); // idempotent per <?= $m ?>; joins this transaction
+            try {
+                // Savepoint: a refusal (409, e.g. the identifier is taken) undoes only the provisioning; idempotent per <?= $m ?>.
+                DB::transaction(fn () => UserProvisioner::provisionFor(<?= $v ?>, self::PROVISION_USER<?= $s->tenant ? ", {$v}->tenant_id" : '' ?>));
+            } catch (UserProvisioningException $e) {
+                report($e);
+                $provisioning = $e->getMessage();
+            }
 <?php endif; ?>
 <?php if ($numberOnApproved): ?>
             if (<?= $v ?>-><?= $s->number['field'] ?> === null) {
@@ -115,8 +128,9 @@ class <?= $c->listener() ?>
         <?= $v ?> = $this->subject($event);
 <?php endif; ?>
 <?php if (isset($n['approved'])): ?>
-        if (<?= $v ?> !== null) {
-            $this->notifyRequester($event, <?= $v ?>, new <?= $m ?>Approved(<?= $v ?>->id, $this->reference(<?= $v ?>), <?= $s->tenant ? "{$v}->tenant_id" : 'null' ?>));
+        // Once per request, whatever the redeliveries.
+        if (<?= $v ?> !== null && Cache::add(<?= Php::str($s->key().':approved:') ?>.$event->instanceId, true, now()->addDays(7))) {
+            $this->notifyRequester($event, <?= $v ?>, new <?= $m ?>Approved(<?= $v ?>->id, $this->reference(<?= $v ?>), <?= $s->tenant ? "{$v}->tenant_id" : 'null' ?><?= $provision !== null ? ", \$provisioning === null ? null : 'User account not created: '.\$provisioning" : '' ?>));
         }
 <?php endif; ?>
     }

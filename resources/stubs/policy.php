@@ -22,7 +22,11 @@ namespace <?= $ns ?>;
 
 
 /**
- * Who may do what with <?= Php::comment($s->plural) ?>: the permission named in config('<?= $s->key() ?>.permissions')<?= $s->tenant ? ' and, for a row, the\n * same tenant (TenantResolver::allows: the user\'s own tenant or one the elgibor.tenant-access Gate allows)' : '' ?>.
+ * Who may do what with <?= Php::comment($s->plural) ?>: the permission named in config('<?= $s->key() ?>.permissions')<?php if ($s->tenant): ?> and, for a row, the
+ * same tenant (TenantResolver::allows: the user's own tenant or one the elgibor.tenant-access Gate allows).
+<?php else: ?>.
+ * tenant: false: rows are shared by every tenant.
+<?php endif; ?>
  * Method names are not 3-segment abilities, so laravel-authentication's Gate::before never short-circuits them.
  * `view` also decides attachment downloads (the app's attachments.view Gate calls it).
  * <?= $c->header() ?>

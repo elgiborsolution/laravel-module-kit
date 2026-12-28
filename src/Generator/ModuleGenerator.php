@@ -59,7 +59,6 @@ final class ModuleGenerator
 
         if ($s->workflow !== null) {
             $files[] = new GeneratedFile("{$this->paths['database']}/seeders/{$c->seeder()}.php", $this->renderer->render('seeder-workflow', $vars));
-            $files[] = new GeneratedFile("{$app}/Providers/{$c->approvalProvider()}.php", $this->renderer->render('provider-approval', $vars));
             if ($c->approvalEvents() !== []) {
                 $files[] = new GeneratedFile("{$app}/Listeners/{$c->listener()}.php", $this->renderer->render('listener', $vars));
             }
