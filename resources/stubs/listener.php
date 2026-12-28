@@ -19,7 +19,7 @@ foreach (array_keys($n) as $event) {
 }
 $completed = isset($events['ApprovalCompleted']);
 $numberOnApproved = $s->number !== null && ! $s->numberOnCreate();
-if ($completed && ($numberOnApproved || $s->lifecycle !== null || $s->provisionUser !== null)) {
+if ($completed) {
     $uses[] = 'Illuminate\\Support\\Facades\\DB';
 }
 if ($completed && $numberOnApproved) {
@@ -31,9 +31,7 @@ if ($completed && $s->lifecycle !== null) {
 if ($completed && $s->provisionUser !== null) {
     $uses[] = 'ElgiborSolution\\Authentication\\Facades\\UserProvisioner';
     $uses[] = 'ElgiborSolution\\Authentication\\Provisioning\\UserProvisioningException';
-}
-if ($completed && isset($n['approved'])) {
-    $uses[] = 'Illuminate\\Support\\Facades\\Cache';
+    $uses[] = 'InvalidArgumentException';
 }
 if (isset($events['ApprovalSubmitted'])) {
     $uses[] = 'ESolution\\ApprovalFlow\\Models\\ApprovalTask';
@@ -47,7 +45,6 @@ if ($s->provisionUser !== null) {
         'match' => $p['match'], 'force_link' => $p['force_link'] ? true : null,
     ], fn ($value) => $value !== null);
 }
-$stateWork = $completed && ($numberOnApproved || $s->lifecycle !== null || $provision !== null);
 $tenantArg = $s->tenant ? "{$v}->tenant_id" : "''";
 ?>
 <?= "<?php\n" ?>
@@ -93,13 +90,15 @@ class <?= $c->listener() ?>
 <?php if ($provision !== null): ?>
         $provisioning = null; // why the user account was not created, if it was not
 <?php endif; ?>
-<?php if ($stateWork): ?>
-        // One short transaction; the row lock serialises a redelivered event, and each step checks it is not done yet.
+        // One short transaction under the row lock. approved_at marks the approval as applied, so a redelivered event
+        // (the outbox delivers at least once) changes nothing and notifies nobody.
         <?= $v ?> = DB::transaction(function () use ($event<?= $provision !== null ? ', &$provisioning' : '' ?>) {
             <?= $v ?> = $this->subject($event, true);
-            if (<?= $v ?> === null) {
+            if (<?= $v ?> === null || <?= $v ?>->approved_at !== null) {
                 return null;
             }
+            <?= $v ?>->approved_at = now();
+            <?= $v ?>->save();
 <?php if ($s->lifecycle !== null): ?>
             if (<?= $v ?>-><?= $s->lifecycle['field'] ?> === null) {
                 Lifecycle::asSystem(fn () => <?= $v ?>->startLifecycle()); // trusted code: no actor permission check
@@ -107,9 +106,10 @@ class <?= $c->listener() ?>
 <?php endif; ?>
 <?php if ($provision !== null): ?>
             try {
-                // Savepoint: a refusal (409, e.g. the identifier is taken) undoes only the provisioning; idempotent per <?= $m ?>.
+                // Savepoint: a refusal (409, e.g. the identifier is taken) or a setup error (unknown role) undoes only
+                // the provisioning; the approval, the lifecycle and the notice go on, with the reason.
                 DB::transaction(fn () => UserProvisioner::provisionFor(<?= $v ?>, self::PROVISION_USER<?= $s->tenant ? ", {$v}->tenant_id" : '' ?>));
-            } catch (UserProvisioningException $e) {
+            } catch (UserProvisioningException|InvalidArgumentException $e) {
                 report($e);
                 $provisioning = $e->getMessage();
             }
@@ -124,12 +124,8 @@ class <?= $c->listener() ?>
 
             return <?= $v ?>;
         }, 3);
-<?php else: ?>
-        <?= $v ?> = $this->subject($event);
-<?php endif; ?>
 <?php if (isset($n['approved'])): ?>
-        // Once per request, whatever the redeliveries.
-        if (<?= $v ?> !== null && Cache::add(<?= Php::str($s->key().':approved:') ?>.$event->instanceId, true, now()->addDays(7))) {
+        if (<?= $v ?> !== null) {
             $this->notifyRequester($event, <?= $v ?>, new <?= $m ?>Approved(<?= $v ?>->id, $this->reference(<?= $v ?>), <?= $s->tenant ? "{$v}->tenant_id" : 'null' ?><?= $provision !== null ? ", \$provisioning === null ? null : 'User account not created: '.\$provisioning" : '' ?>));
         }
 <?php endif; ?>

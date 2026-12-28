@@ -17,7 +17,7 @@ use Symfony\Component\Yaml\Yaml;
 final class SpecLoader
 {
     /** Columns/names the generator owns. */
-    public const RESERVED = ['id', 'tenant_id', 'created_by', 'created_at', 'updated_at', 'deleted_at', 'approval_status',
+    public const RESERVED = ['id', 'tenant_id', 'created_by', 'created_at', 'updated_at', 'deleted_at', 'approval_status', 'approved_at',
         'attachments', 'tenant', 'creator', 'lifecycle_actions', 'search', 'sort', 'direction', 'page', 'per_page', 'filter'];
 
     /** Rules the generator writes itself (scoped by tenant), or that would undo required/nullable handling. */

@@ -43,6 +43,9 @@ foreach ($s->fields as $f) {
         $casts[$f->name] = Code::cast($f);
     }
 }
+if ($s->workflow !== null) {
+    $casts['approved_at'] = 'datetime';
+}
 $casts['created_by'] = 'integer';
 ?>
 <?= "<?php\n" ?>
@@ -71,6 +74,7 @@ namespace <?= $ns ?>;
 <?php endforeach; ?>
 <?php if ($s->workflow !== null): ?>
  * @property string $approval_status
+ * @property \Illuminate\Support\Carbon|null $approved_at
 <?php endif; ?>
 <?php if ($s->lifecycle !== null): ?>
  * @property string|null $<?= $s->lifecycle['field'] ?>
@@ -117,7 +121,7 @@ class <?= $s->model ?> extends Model
 <?php endif; ?>
 
     /**
-     * Columns a validated request may write. tenant_id, <?= $s->number !== null ? $s->number['field'].', ' : '' ?><?= $s->workflow !== null ? 'approval_status, ' : '' ?><?= $s->lifecycle !== null ? $s->lifecycle['field'].', ' : '' ?>created_by are set by code only.
+     * Columns a validated request may write. tenant_id, <?= $s->number !== null ? $s->number['field'].', ' : '' ?><?= $s->workflow !== null ? 'approval_status, approved_at, ' : '' ?><?= $s->lifecycle !== null ? $s->lifecycle['field'].', ' : '' ?>created_by are set by code only.
      *
      * @var list<string>
      */

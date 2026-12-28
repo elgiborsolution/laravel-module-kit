@@ -140,9 +140,11 @@ Approve, reject, return, resubmit and the timeline are approval-flow's own route
 (`allowed_actions`, `task_id`). `PUT` and `DELETE` are a 409 while the record awaits approval and once it is
 approved: approvers decide on what was submitted, so an approved record is final (later status changes go through
 the lifecycle actions). The lifecycle starts on approval. If `UserProvisioner` refuses the account (409, e.g. the
-email is taken), the approval still completes and the lifecycle starts; the refusal is reported (`report()`) and,
-with an `approved` notification, sent to the requester as its reason. The approved notification goes out once per
-request even when the event is redelivered. Approval events reach the listener through approval-flow's outbox: run
+email is taken, or an unknown role), the approval still completes and the lifecycle starts; the refusal is reported
+(`report()`) and, with an `approved` notification, sent to the requester as its reason. The workflow seeder creates
+the `provision_user` role (idempotent). The listener records `approved_at` under the row lock in the same
+transaction, so a redelivered event changes nothing and the approved notification goes out once (database-backed,
+any cache store). Approval events reach the listener through approval-flow's outbox: run
 `approval:process-outbox` on a schedule, or set `approval-flow.events.sync` to true. A `requester_superior` stage
 needs `ApprovalFlow::resolveSuperiorUsing()` in the app (the command reminds you).
 

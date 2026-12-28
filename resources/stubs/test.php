@@ -581,9 +581,7 @@ $n = $s->notifications;
 
     public function test_approval_provisions_a_user_account_pending_activation(): void
     {
-<?php foreach ($pu['roles'] as $role): ?>
-        Role::query()->firstOrCreate(['role_name' => <?= Php::str($role) ?>], ['is_active' => true]);
-<?php endforeach; ?>
+        // The role comes from <?= $c->seeder() ?> (setUp).
         $approvers = $this->approvers();
         $row = $this->created($this->actor(['create', 'edit']));
 
@@ -599,13 +597,31 @@ $n = $s->notifications;
         $this->assertSame($row->tenant_id, (string) $user->getAttribute('tenant_id'));
 <?php endif; ?>
     }
+
+
+    public function test_a_missing_role_still_completes_the_approval(): void
+    {
+        Role::query()->whereIn('role_name', <?= Php::arr($pu['roles']) ?>)->delete(); // e.g. renamed after seeding
+        $approvers = $this->approvers();
+        $requester = $this->actor(['create', 'edit']);
+        $row = $this->created($requester);
+
+        $this->approveAll($row, $approvers);
+
+        $row->refresh();
+        $this->assertSame('approved', $row->approval_status);
+<?php if ($s->lifecycle !== null): ?>
+        $this->assertSame(<?= Php::str($s->lifecycle['initial']) ?>, $row-><?= $s->lifecycle['field'] ?>);
+<?php endif; ?>
+        $this->assertNull(UserProvisioner::userFor($row));
+<?php if (isset($n['approved'])): ?>
+        Notification::assertSentTo($requester, <?= $m ?>Approved::class, fn (<?= $m ?>Approved $n): bool => str_contains((string) $n->reason, 'does not exist'));
+<?php endif; ?>
+    }
 <?php if (isset($pu['columns']['email'])): ?>
 
     public function test_a_refused_user_account_still_completes_the_approval(): void
     {
-<?php foreach ($pu['roles'] as $role): ?>
-        Role::query()->firstOrCreate(['role_name' => <?= Php::str($role) ?>], ['is_active' => true]);
-<?php endforeach; ?>
         $approvers = $this->approvers();
         $requester = $this->actor(['create', 'edit']);
         $row = $this->created($requester);

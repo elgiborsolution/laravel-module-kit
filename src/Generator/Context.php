@@ -88,9 +88,7 @@ final class Context
             // New tasks: first stage, next stage, or the stage a returned request restarts at.
             $events += ['ApprovalSubmitted' => 'notifyApprovers', 'ApprovalStepAdvanced' => 'notifyApprovers', 'ApprovalResubmitted' => 'notifyApprovers'];
         }
-        if (($s->number !== null && ! $s->numberOnCreate()) || $s->lifecycle !== null || $s->provisionUser !== null || isset($s->notifications['approved'])) {
-            $events['ApprovalCompleted'] = 'completed';
-        }
+        $events['ApprovalCompleted'] = 'completed'; // records approved_at, then the on-approval steps
         if (isset($s->notifications['rejected'])) {
             $events['ApprovalRejected'] = 'rejected';
         }

@@ -28,6 +28,9 @@ foreach ($wf['stages'] as $stage) {
     }
     $steps[] = ['name' => $stage['label'], 'resolver_key' => $stage['approvers'], 'options' => $options];
 }
+if ($s->provisionUser !== null) {
+    $uses[] = 'ElgiborSolution\\Authentication\\Models\\Role';
+}
 $workflowOptions = $wf['max_resubmits'] !== null ? ['max_resubmits' => $wf['max_resubmits']] : [];
 ?>
 <?= "<?php\n" ?>
@@ -38,7 +41,7 @@ namespace <?= $ns ?>;
 
 
 /**
- * Approval workflow of <?= Php::comment($s->plural) ?> for every tenant (tenant_id null; a tenant overrides it with an active
+ * <?= $s->provisionUser !== null ? 'The provisioned user\'s role, and the a' : 'A' ?>pproval workflow of <?= Php::comment($s->plural) ?> for every tenant (tenant_id null; a tenant overrides it with an active
  * workflow of the same slug). Idempotent: an existing workflow with the slug, in any status, is left alone, so
  * changes made through /api/approval-admin survive re-seeding.
  * <?= $c->header() ?>
@@ -51,6 +54,13 @@ class <?= $c->seeder() ?> extends Seeder
 
     public function run(): void
     {
+<?php if ($s->provisionUser !== null): ?>
+        // The role on_approved.provision_user gives the new user (UserProvisioner refuses an unknown role).
+<?php foreach ($s->provisionUser['roles'] as $role): ?>
+        Role::query()->firstOrCreate(['role_name' => <?= Php::str($role) ?>], ['is_active' => true]);
+<?php endforeach; ?>
+
+<?php endif; ?>
         if (ApprovalWorkflow::query()->whereNull('tenant_id')->where('slug', <?= $s->model ?>::APPROVAL_MODULE)->exists()) {
             return;
         }

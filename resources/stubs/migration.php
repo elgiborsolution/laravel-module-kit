@@ -39,6 +39,7 @@ return new class extends Migration
 <?php endforeach; ?>
 <?php if ($s->workflow !== null): ?>
             $table->string('approval_status', 32)->default('draft');
+            $table->timestamp('approved_at')->nullable(); // set once by the approval listener (redelivery guard)
 <?php endif; ?>
 <?php if ($s->lifecycle !== null): ?>
             $table->string(<?= Php::str($s->lifecycle['field']) ?>, 32)->nullable();
