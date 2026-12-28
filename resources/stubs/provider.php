@@ -8,6 +8,8 @@ $ns = $c->namespace.'\\Providers';
 $uses = [$c->modelFqcn(), $c->namespace.'\\Policies\\'.$c->policy(), 'Illuminate\\Support\\Facades\\Gate', 'Illuminate\\Support\\ServiceProvider'];
 if ($s->workflow !== null) {
     $uses[] = 'Illuminate\\Support\\Facades\\Event';
+    $uses[] = 'ESolution\\ApprovalFlow\\ApprovalFlow';
+    $uses[] = $c->userModel;
     foreach (array_keys($c->approvalEvents()) as $event) {
         $uses[] = 'ESolution\\ApprovalFlow\\Events\\'.$event;
     }
@@ -50,6 +52,15 @@ class <?= $c->provider() ?> extends ServiceProvider
         config(['approval-flow.approvable_types' => (array) config('approval-flow.approvable_types', []) + [
             <?= $s->model ?>::APPROVAL_TYPE => ['model' => <?= $s->model ?>::class, <?= $s->tenant ? "'tenant_column' => 'tenant_id'" : "'tenant_scoped' => false" ?>],
         ]]);
+
+        // Approver names in the approval timeline (one query), unless the app registered its own; after every
+        // provider booted, so AppServiceProvider wins whatever the order.
+        $this->app->booted(function () {
+            // shortcut: approval-flow 2.1 has no getter for this hook, so its static is read; use the getter once it ships one.
+            if ((new \ReflectionProperty(ApprovalFlow::class, 'actorNames'))->getValue() === null) {
+                ApprovalFlow::resolveActorNamesUsing(fn (array $ids): array => <?= $c->userClass() ?>::query()->whereKey($ids)->pluck('name', 'id')->all());
+            }
+        });
 <?php foreach ($c->approvalEvents() as $event => $method): ?>
         Event::listen(<?= $event ?>::class, [<?= $c->listener() ?>::class, <?= Php::str($method) ?>]);
 <?php endforeach; ?>

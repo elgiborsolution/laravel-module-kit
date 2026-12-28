@@ -522,7 +522,10 @@ $n = $s->notifications;
         // Timeline under the registered approvable type (workflow.type).
         $timeline = '/api/approval/subjects/'.<?= $m ?>::APPROVAL_TYPE.'/'.$row->id;
         $this->app['auth']->forgetGuards();
-        $this->getJson($timeline, $this->bearer($requester))->assertOk()->assertJsonPath('data.subject.type', <?= $m ?>::APPROVAL_TYPE);
+        $this->getJson($timeline, $this->bearer($requester))->assertOk()
+            ->assertJsonPath('data.subject.type', <?= $m ?>::APPROVAL_TYPE)
+            ->assertJsonPath('data.instance.submitted_by.name', $requester->name) // actor names (module provider)
+            ->assertJsonPath('data.steps.0.approvers.0.name', $approvers[0]->name);
 <?php if ($s->tenant): ?>
         $this->app['auth']->forgetGuards();
         $this->getJson($timeline, $this->bearer($this->actor(['view'], '2')))->assertNotFound();
