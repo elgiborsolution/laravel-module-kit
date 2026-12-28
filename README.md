@@ -29,7 +29,7 @@ The target app is a Laravel 12/13 app started from `laravel-starter` (PHP ^8.3).
 
 | Spec uses | App needs |
 |---|---|
-| anything | `elgibor-solution/laravel-support` ^1.2, `laravel-authentication` ^3.1 (permissions, menu, `api` guard) |
+| anything | `elgibor-solution/laravel-support` ^1.3, `elgibor-solution/laravel-authentication` ^3.2 (permissions, menu, `api` guard); the versions the generated code is tested with |
 | `attachments` | `elgibor-solution/laravel-attachments` ^1.0 and the starter's `attachments.view` Gate (`AppServiceProvider`) |
 | `lifecycle`, `region` with parent checks | `elgibor-solution/laravel-support` ^1.3 (`HasLifecycle`, `IndonesianRegionCode`) |
 | `workflow` | `e-solution/laravel-approval-flow` ^2.1 with `default_status_field` = `approval_status` (laravel-starter's `config/approval-flow.php`) |
