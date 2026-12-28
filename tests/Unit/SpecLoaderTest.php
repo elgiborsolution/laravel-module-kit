@@ -68,6 +68,7 @@ class SpecLoaderTest extends TestCase
         yield 'stage permission clash' => [fn ($d) => self::set($d, 'workflow.stages.1.permission', 'Edit'), "workflow.stages[1].permission: 'Edit' is already used"];
         yield 'lifecycle action clash' => [fn ($d) => self::set($d, 'lifecycle.transitions.0.action', 'ApproveHrd'), "lifecycle.transitions[0].action: 'ApproveHrd' is already used"];
         yield 'unreachable state' => [fn ($d) => self::set($d, 'lifecycle.transitions.1.from', ['suspended']), "lifecycle: state 'suspended' is never reached"];
+        yield 'provision privileged column' => [fn ($d) => self::set(self::set($d, 'fields.0.name', 'password_hint'), 'on_approved.provision_user.name', 'password_hint'), "on_approved.provision_user.name: 'password_hint' is a privileged user column"];
         yield 'provision unknown field' => [fn ($d) => self::set($d, 'on_approved.provision_user.username', 'nip'), "on_approved.provision_user.username: 'nip' is not a field"];
         yield 'notification without workflow' => [fn ($d) => self::unset(self::unset(self::unset($d, 'workflow'), 'on_approved'), 'number'), 'notifications.submitted: needs a workflow'];
         yield 'approvers on approved' => [fn ($d) => self::set($d, 'notifications.approved.to', 'approvers'), 'notifications.approved.to: approvers are notified only on submitted'];

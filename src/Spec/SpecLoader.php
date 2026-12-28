@@ -350,7 +350,12 @@ final class SpecLoader
                 $e[] = 'on_approved: needs a workflow';
             }
             foreach (['username', 'name', 'email'] as $key) {
-                if (isset($provision[$key]) && ! isset($byName[$provision[$key]])) {
+                if (! isset($provision[$key])) {
+                    continue;
+                }
+                if (self::privilegedUserColumn((string) $provision[$key])) {
+                    $e[] = "on_approved.provision_user.{$key}: '{$provision[$key]}' is a privileged user column";
+                } elseif (! isset($byName[$provision[$key]])) {
                     $e[] = "on_approved.provision_user.{$key}: '{$provision[$key]}' is not a field";
                 }
             }
@@ -448,6 +453,7 @@ final class SpecLoader
                 'username' => (string) $p['username'], 'name' => (string) $p['name'], 'email' => isset($p['email']) ? (string) $p['email'] : null,
                 'roles' => array_values(array_map('strval', (array) $p['roles'])),
                 'activation_channels' => array_values(array_map('strval', (array) ($p['activation_channels'] ?? []))),
+                'force_link' => (bool) ($p['force_link'] ?? false),
             ];
         }
 
@@ -505,5 +511,12 @@ final class SpecLoader
     public static function menuKey(string $parent): string
     {
         return trim((string) preg_replace('/[^a-z0-9.]+/', '-', strtolower($parent)), '-.');
+    }
+
+    /** Columns UserProvisioner refuses to fill (laravel-authentication 3.2); the provision map must not read them either. */
+    private static function privilegedUserColumn(string $name): bool
+    {
+        return in_array($name, ['id', 'roles_id', 'uuid', 'tenant_id', 'is_admin', 'email_verified_at', 'remember_token'], true)
+            || str_starts_with($name, 'two_factor_') || str_starts_with($name, 'password');
     }
 }

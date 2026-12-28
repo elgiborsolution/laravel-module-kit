@@ -84,7 +84,7 @@ Baru"): `tests/Fixtures/specs/salesman.yaml`.
 | `attachments[]` | `name`, `label`, `required` (on create), `mimes` (`jpg jpeg png webp pdf`), `max_kb` |
 | `workflow` | approval-flow 2.1: `submit_on_create`, `max_resubmits`, `stages[]` {`key`, `label`, `permission` (Action segment), `approvers.type` (`permission`\|`requester_superior`), `checklist` (field/attachment names), `reason_required_on_reject`, `reason_required_on_return`, `allow_return`} |
 | `lifecycle` | support `HasLifecycle`: `field`, `initial`, `transitions[]` {`action`, `from[]`, `to`, `reason_required`}. Without a workflow it starts on create, with one on approval |
-| `on_approved.provision_user` | auth 3.2 `UserProvisioner`: `username`, `name`, `email` (field names), `roles` (exactly one role name), `activation_channels` |
+| `on_approved.provision_user` | auth 3.2 `UserProvisioner`: `username`, `name`, `email` (field names), `roles` (exactly one role name), `activation_channels`, `force_link` (bool, passed as `forceLink`). The three name fields cannot be privileged user columns (`id`, `roles_id`, `uuid`, `tenant_id`, `is_admin`, `email_verified_at`, `two_factor_*`, `password*`, `remember_token`) |
 | `notifications` | `submitted\|approved\|rejected\|returned`: {`to`: `approvers` (submitted only) \| `requester`, `channels` (`database whatsapp esolution-email`), `template` (WhatsApp template, default `<table>_<event>`)} |
 | `export` | `[csv]`: streamed CSV of the filtered list |
 | `menu` | `parent` (menu key or label, normalised: `Team` -> `team`), `label`, `icon`, `order` |

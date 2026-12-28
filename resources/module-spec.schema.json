@@ -222,7 +222,8 @@
         "name": { "$ref": "#/$defs/column" },
         "email": { "$ref": "#/$defs/column" },
         "roles": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "$ref": "#/$defs/text" }, "description": "Exactly one role_name (users have a single roles_id)." },
-        "activation_channels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/channel" } }
+        "activation_channels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/channel" } },
+        "force_link": { "type": "boolean", "description": "Passed to UserProvisioner as forceLink (laravel-authentication ^3.2)." }
       }
     },
     "notification": {

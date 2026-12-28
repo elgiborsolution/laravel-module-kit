@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
  * @phpstan-type WorkflowSpec array{submit_on_create: bool, max_resubmits: int|null, stages: list<Stage>}
  * @phpstan-type Transition array{action: string, from: list<string>, to: string, reason_required: bool}
  * @phpstan-type LifecycleSpec array{field: string, initial: string, states: list<string>, transitions: list<Transition>}
- * @phpstan-type ProvisionSpec array{username: string, name: string, email: string|null, roles: list<string>, activation_channels: list<string>}
+ * @phpstan-type ProvisionSpec array{username: string, name: string, email: string|null, roles: list<string>, activation_channels: list<string>, force_link: bool}
  * @phpstan-type NotificationSpec array{to: string, channels: list<string>, template: string}
  * @phpstan-type MenuSpec array{key: string, parent: string|null, label: string, icon: string|null, order: int|null}
  */
