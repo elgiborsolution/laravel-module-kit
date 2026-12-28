@@ -11,9 +11,6 @@ final class Code
     /** Values of approval_status: draft until submitted, then what approval-flow's state driver writes. */
     public const APPROVAL_STATES = ['draft', 'pending_approval', 'returned', 'rejected', 'approved', 'cancelled'];
 
-    /** approval_status values that allow edits and a (new) submit. */
-    public const APPROVAL_EDITABLE = ['draft', 'returned', 'rejected', 'cancelled'];
-
     /** E.164-ish after normalisation (see the generated request's normalizePhone()). */
     public const PHONE_REGEX = '/^\+[1-9][0-9]{7,14}$/';
 
