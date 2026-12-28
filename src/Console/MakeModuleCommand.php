@@ -6,6 +6,7 @@ use ElgiborSolution\ModuleKit\Generator\Context;
 use ElgiborSolution\ModuleKit\Generator\GeneratedFile;
 use ElgiborSolution\ModuleKit\Generator\ModuleGenerator;
 use ElgiborSolution\ModuleKit\Generator\Renderer;
+use ElgiborSolution\ModuleKit\Generator\ReportInspector;
 use ElgiborSolution\ModuleKit\Spec\ModuleSpec;
 use ElgiborSolution\ModuleKit\Spec\SpecException;
 use ElgiborSolution\ModuleKit\Spec\SpecLoader;
@@ -59,7 +60,27 @@ class MakeModuleCommand extends Command
             return self::FAILURE;
         }
 
-        $context = $this->buildContext($spec, basename($specPath));
+        $report = [];
+        if ($spec->isReport()) {
+            $userModel = (string) (config('module-kit.user_model') ?? config('auth.providers.users.model') ?? 'App\\Models\\User');
+            $userTable = class_exists($userModel) && is_subclass_of($userModel, Model::class) ? (new $userModel)->getTable() : null;
+            $inspector = new ReportInspector($spec, trim((string) config('module-kit.namespace', 'App'), '\\'), $userTable);
+            $facts = $inspector->inspect();
+            foreach ($inspector->warnings as $warning) {
+                $this->components->warn($warning);
+            }
+            if ($facts === null) {
+                $this->components->error("The report spec {$specArg} does not fit this app's models/tables; nothing was written.");
+                foreach ($inspector->errors as $problem) {
+                    $this->line("  - {$problem}");
+                }
+
+                return self::FAILURE;
+            }
+            $report = $facts;
+        }
+
+        $context = $this->buildContext($spec, basename($specPath), $report);
         /** @var array{app: string, database: string, routes: string, config: string, tests: string, docs: string} $paths */
         $paths = array_merge(['app' => 'app', 'database' => 'database', 'routes' => 'routes', 'config' => 'config', 'tests' => 'tests/Feature/Modules', 'docs' => 'docs/openapi'], (array) config('module-kit.paths', []));
         $migrationsDir = base_path($paths['database'].'/migrations');
@@ -122,7 +143,8 @@ class MakeModuleCommand extends Command
         $ms = (int) ((hrtime(true) - $started) / 1_000_000);
         $this->components->info("{$spec->plural} module generated in {$ms} ms.");
         $seed = $spec->workflow !== null ? ' && php artisan db:seed --class='.$context->seeder() : '';
-        $this->line('Next: php artisan migrate && php artisan authentication:sync-permissions && php artisan authentication:sync-menu'.$seed.' && php artisan test --filter='.$spec->model.'Test');
+        $migrate = $spec->isReport() ? '' : 'php artisan migrate && ';
+        $this->line('Next: '.$migrate.'php artisan authentication:sync-permissions && php artisan authentication:sync-menu'.$seed.' && php artisan test --filter='.$context->base().'Test');
         if ($spec->workflow !== null) {
             $this->line('Approval events reach the generated listener through the outbox: run `php artisan approval:process-outbox` on a schedule or set approval-flow.events.sync = true.');
             if (in_array('requester_superior', array_column($spec->workflow['stages'], 'approvers'), true)) {
@@ -133,7 +155,8 @@ class MakeModuleCommand extends Command
         return self::SUCCESS;
     }
 
-    private function buildContext(ModuleSpec $spec, string $specName): Context
+    /** @param  array<string, mixed>  $report  ReportInspector facts (kind: report) */
+    private function buildContext(ModuleSpec $spec, string $specName, array $report = []): Context
     {
         $lookups = [];
         foreach ($spec->lookups() as $field) {
@@ -161,6 +184,7 @@ class MakeModuleCommand extends Command
             testCase: ltrim((string) config('module-kit.test_case', 'Tests\\TestCase'), '\\'),
             lookups: $lookups,
             features: self::features(),
+            report: $report,
         );
     }
 

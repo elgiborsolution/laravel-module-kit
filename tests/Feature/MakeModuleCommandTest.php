@@ -59,6 +59,34 @@ class MakeModuleCommandTest extends TestCase
         $this->assertSame(1, substr_count((string) file_get_contents($this->base.'/bootstrap/providers.php'), 'ProductServiceProvider'));
     }
 
+    public function test_report_specs_generate_no_migration_or_model(): void
+    {
+        $this->artisan('esol:make-module', ['spec' => self::spec('summary-bk.yaml')])
+            ->expectsOutputToContain('table sales not found in the database')
+            ->assertSuccessful();
+
+        foreach (['app/Http/Controllers/SummaryBkSalesmenController.php', 'app/Http/Requests/SummaryBkSalesmen/IndexSummaryBkSalesmenRequest.php',
+            'app/Http/Requests/SummaryBkSalesmen/DetailSummaryBkSalesmenRequest.php', 'app/Policies/SummaryBkSalesmenPolicy.php',
+            'app/Providers/SummaryBkSalesmenServiceProvider.php', 'routes/summary-bk-salesmen.php', 'config/summary-bk-salesmen.php',
+            'tests/Feature/Modules/SummaryBkSalesmenTest.php', 'docs/openapi/summary-bk-salesmen.json'] as $file) {
+            $this->assertFileExists($this->base.'/'.$file);
+        }
+        $this->assertSame([], glob($this->base.'/database/migrations/*') ?: []);
+        $this->assertDirectoryDoesNotExist($this->base.'/app/Models');
+        $this->assertSame(1, substr_count((string) file_get_contents($this->base.'/bootstrap/providers.php'), 'SummaryBkSalesmenServiceProvider'));
+    }
+
+    public function test_report_specs_that_do_not_fit_the_app_fail_before_writing(): void
+    {
+        $spec = $this->base.'/report.yaml';
+        file_put_contents($spec, str_replace('relation: absenceBk', 'relation: absences', (string) file_get_contents(self::spec('summary-bk.yaml'))));
+
+        $this->artisan('esol:make-module', ['spec' => $spec])
+            ->expectsOutputToContain('columns[7].aggregate.relation: App\\Models\\Sales has no relation method absences()')
+            ->assertFailed();
+        $this->assertDirectoryDoesNotExist($this->base.'/app');
+    }
+
     public function test_dry_run_writes_nothing(): void
     {
         $this->artisan('esol:make-module', ['spec' => self::spec('product.yaml'), '--dry-run' => true])

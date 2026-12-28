@@ -37,7 +37,8 @@
     "autoload-dev": {
         "psr-4": {
             "ElgiborSolution\\ModuleKit\\Tests\\": "tests/",
-            "App\\Models\\": "tests/Fixtures/app/Models/"
+            "App\\Models\\": ["tests/Fixtures/app/Models/", "fixture/app/Models/"],
+            "Database\\Factories\\": "fixture/database/factories/"
         }
     },
     "extra": {

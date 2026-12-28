@@ -22,6 +22,9 @@ final class ModuleGenerator
      */
     public function generate(Context $c, string $timestamp, array $existingMigrations): array
     {
+        if ($c->spec->isReport()) {
+            return $this->report($c);
+        }
         $s = $c->spec;
         $m = $s->model;
         $app = $this->paths['app'];
@@ -68,6 +71,35 @@ final class ModuleGenerator
         $files[] = new GeneratedFile("{$this->paths['docs']}/{$s->key()}.json", OpenApi::fragment($c));
 
         return $files;
+    }
+
+    /**
+     * kind: report: no migration, model, factory or resource (the source model is the app's own).
+     *
+     * @return list<GeneratedFile>
+     */
+    private function report(Context $c): array
+    {
+        $s = $c->spec;
+        $b = $c->base();
+        $app = $this->paths['app'];
+        $vars = ['s' => $s, 'c' => $c];
+        $files = [
+            new GeneratedFile("{$app}/Http/Requests/{$b}/Index{$b}Request.php", $this->renderer->render('report-request-index', $vars)),
+        ];
+        if ($s->report?->detail !== null) {
+            $files[] = new GeneratedFile("{$app}/Http/Requests/{$b}/Detail{$b}Request.php", $this->renderer->render('report-request-detail', $vars));
+        }
+
+        return array_merge($files, [
+            new GeneratedFile("{$app}/Http/Controllers/{$c->controller()}.php", $this->renderer->render('report-controller', $vars)),
+            new GeneratedFile("{$app}/Policies/{$c->policy()}.php", $this->renderer->render('report-policy', $vars)),
+            new GeneratedFile("{$app}/Providers/{$c->provider()}.php", $this->renderer->render('report-provider', $vars)),
+            new GeneratedFile("{$this->paths['routes']}/{$s->key()}.php", $this->renderer->render('report-routes', $vars)),
+            new GeneratedFile("{$this->paths['config']}/{$s->key()}.php", $this->renderer->render('config', $vars)),
+            new GeneratedFile("{$this->paths['tests']}/{$b}Test.php", $this->renderer->render('report-test', $vars)),
+            new GeneratedFile("{$this->paths['docs']}/{$s->key()}.json", OpenApi::report($c)),
+        ]);
     }
 
     /**

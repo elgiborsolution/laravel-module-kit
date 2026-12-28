@@ -4,7 +4,9 @@ Generate production-grade Laravel modules from a YAML spec using the elgiborsolu
 
 `php artisan esol:make-module modules/salesman.yaml` reads one module spec and writes the module's code into
 your app: migration, model, factory, FormRequests, controller, API resource, policy, routes, config (permissions +
-menu), lifecycle, notifications, feature tests and an OpenAPI fragment. The code is plain Laravel that uses the
+menu), lifecycle, notifications, feature tests and an OpenAPI fragment. Since 1.1, `kind: report` generates a
+read-only report over an existing model instead (period, aggregates, pivot columns, detail, CSV export); see
+[Reports](#reports-kind-report-11). The code is plain Laravel that uses the
 package primitives (`ApiResponse`, `PackageRoutes`, `TenantResolver`, `Sequence`, `HasLifecycle`,
 `IndonesianRegionCode`, laravel-attachments, laravel-authentication permissions and menu, WhatsApp/email
 notification channels). It lives in your git history, gets reviewed, and is yours to edit.
@@ -151,6 +153,87 @@ needs `ApprovalFlow::resolveSuperiorUsing()` in the app (the command reminds you
 Successful responses always use the `ApiResponse` envelope (`{status, message, data, errors}`, plus `meta` on
 lists). Error bodies follow the app's `ELGIBOR_RESPONSE_ENVELOPE` switch, as on package routes.
 
+### Reports (`kind: report`, 1.1)
+
+`kind: report` generates a read-only report over a model the app already has, for example a monthly summary
+with one row per salesman. The kit writes no migration and doesn't touch the model. Example:
+`tests/Fixtures/specs/summary-bk.yaml` (and `sales-activity.yaml` for tenant/date-range/count-pivot paths), a copy of simamat's "Summary BK Salesman" over the source tables in
+`fixture/database/migrations`. A report spec needs `version: 1.1`; crud specs accept `1` and `1.1`, and a 1.0 spec
+generates the same bytes as before.
+
+| Key | Meaning |
+|---|---|
+| `kind` | `report` (default `crud`) |
+| `module`, `resource`, `label` | As in crud. `resource` names the files, config and routes: `SummaryBkSalesmen` gives `SummaryBkSalesmenController` and `config/summary-bk-salesmen.php` |
+| `model` | The existing source model (`App\Models\<model>`), with an `id` primary key. It is never migrated or changed, and its own policy is left alone. Relations are read through their methods, so a relation's own `where` applies everywhere (aggregates, pivots, `latest`, detail, filters) |
+| `tenant` | Default `true`: the source table needs `tenant_id` and rows are scoped through `TenantResolver`. `false`: central tables |
+| `period` | `type` (`month`: `?period=YYYY-MM`; `date_range`: `?from=&to=`, at most `max_days`, default 366), `required` (default `true`: a missing period is a 422), `default` (`current`\|`previous`, used when `required: false`) |
+| `scope.where[]` | `{column, op, value}` or `{relation, column, op, value}` (`whereHas`), or `{any: [...]}` (OR group). `op`: `= != < <= > >= in not_in null not_null`. A value can be `period_start` or `period_end` with an offset (`period_end+15d`, `period_start-1m`). Every value is bound |
+| `scope.self` | `{user_attribute, column, unless_permission}` (default `ViewAll`). Users without that permission only see rows where `<column>` equals their `<user_attribute>`, on the list, detail and export. With no attribute they see nothing |
+| `columns[]` | `name`, `label`, `type` (`string text integer decimal money percent boolean date datetime email phone lookup`), `search`, `sort`, `filter`, `list` (default `true`; `false` = filter or formula input only), `total` (sum/count aggregates, and formulas over totalled columns). The source is one of: a source column (default); `latest: {relation, column, order_by}` (newest related row, one subquery); `aggregate: {fn: sum\|count\|avg\|max\|min, relation, column, period_column, where: {col: value}}` (`withSum`/`withCount`/... bound to the period); `formula`; `lookup: {model, label, key, tenant}` (type `lookup`, name ends in `_id`) |
+| `formula` | A fixed grammar, parsed when generating and compiled to PHP, never `eval`'d: `ratio(a, b)`, `percent(a, b)` (0-100), `diff(a, b)`, `sum(a, ...)`, `mean_nonzero(a, ...)`, `min(...)`, `max(...)`, numbers, and numeric columns (formulas can only read formulas declared above them). Dividing by 0 or null gives **0** |
+| `filters[]` | `{name, type: exists, relation, period_column, where, default}`: `?filter[name]=1` keeps rows that have a related row in the period, `0` keeps rows without one, and an absent param applies `default` |
+| `pivot[]` | `{key, group, from, where, label, lookup_key, order_by, tenant, sum_as, type, value: {fn: sum\|count, relation, column, match, period_column, where}}`: one numeric column per row of the `from` lookup table, under `row.pivot.<key>_<lookup id>`. `sum_as` adds a row column holding the group's sum, which formulas can use. `type` (`number` default, `money`, `percent`) is the cells' display type, sent as `meta.pivot[].type` |
+| `detail` | `{relation, period_column, columns, order_by, children: {relation, columns, order_by}}`: `GET {id}/detail`, the row's related rows (hasMany), paginated. Columns can be `relation.column` (belongsTo/hasOne), output as `relation_column` |
+| `export` | `[csv]`: streamed, gated by its own `Export` permission |
+| `menu` | As in crud |
+
+Generation reads the app and stops before writing if something doesn't fit. Each problem is reported with its
+path: an unknown model or relation, a relation that must be hasMany/hasOne (`latest`, `pivot`, `detail`), or a
+column missing from its table (checked when the table exists in the database the command runs against). It also
+warns when a model has no factory (the generated test needs one).
+
+Generated for `resource: SummaryBkSalesmen`: `app/Http/Requests/SummaryBkSalesmen/{Index,Detail}SummaryBkSalesmenRequest.php`
+(query-parameter allow-list, so any other key is a 422; period parsing; sort; filters), `app/Http/Controllers/SummaryBkSalesmenController.php`,
+`app/Policies/SummaryBkSalesmenPolicy.php` (registered as Gate abilities `summary-bk-salesmen.{viewAny,viewAll,export}`, not as the
+model's policy), the provider, `routes/summary-bk-salesmen.php`, `config/summary-bk-salesmen.php` (permissions `View`, `ViewAll`
+with `scope.self`, `Export` with `export`; menu), `tests/Feature/Modules/SummaryBkSalesmenTest.php` and `docs/openapi/summary-bk-salesmen.json`.
+
+HTTP contract (prefix `api/<resource-kebab>`). Page bodies have the same shape with the envelope on or off, and
+error bodies follow `ELGIBOR_RESPONSE_ENVELOPE`:
+
+| Route | Ability |
+|---|---|
+| `GET /?period=YYYY-MM` (or `from`, `to`) `&page&per_page(<=100)&search&sort=col\|-col&filter[name]=v` | View |
+| `GET /{id}/detail?period&page&per_page`. A row outside the user's scope, or a non-integer id when the key is an integer, is a 404 | View |
+| `GET /export?format=csv&<same filters and sort>`: `text/csv`, file `<resource-kebab>-<period>.csv` | Export |
+| `GET /lookups/{field}?search=` -> `[{value, label}]`, max 50 (lookup columns); any other parameter is a 422 | View |
+
+```json
+{
+  "status": 200, "message": "OK", "errors": null,
+  "data": [{
+    "id": 1, "name": "Budi", "nip": "NIP00001", "spd_count": 1, "bk_akomodasi": 150000,
+    "target_nominal": 10000000, "achievement_nominal": 6250000, "achievement_nominal_pct": 62.5,
+    "achievement_pct": 57.25, "bk_type1": 150000, "bk_type2": 300000, "total_bk": 600000,
+    "pivot": {"bk_type1_1": 25000, "bk_type1_2": 50000, "bk_type2_4": 0, "bk_type2_5": 300000}
+  }],
+  "meta": {
+    "current_page": 1, "per_page": 15, "total": 16, "last_page": 2,
+    "period": {"start": "2026-12-01", "end": "2026-12-31"},
+    "pivot": [{"group": "BK per kelompok per toko", "key": "bk_type1_1", "label": "BK Semen", "type": "money"}],
+    "totals": {"bk_akomodasi": 2400000, "target_nominal": 160000000, "achievement_nominal_pct": 85}
+  }
+}
+```
+
+A row contains `id`, the listed columns in spec order (a listed lookup column adds `<name without _id>_label`),
+then `pivot` when the spec has one. Numbers are JSON numbers: SQL decimals rounded to 2 places, exact up to 2^53.
+An aggregate or pivot cell with no data is `0`. `meta.pivot` lists every pivot column in order (`{group, key, label, type}`, `type` always present), and every row
+has every key. `meta.totals` appears only when a column has `total: true`; it covers every filtered row, not just the
+page. Detail rows are `{id, <columns>, children: [...]}` with raw column values. CSV columns are the listed
+columns (lookup labels instead of ids), then one `<group>: <label>` per pivot column, in the list's sort order.
+Text cells (header included) starting with tab or CR, or with `= + - @` after leading whitespace, get a `'`
+prefix; numbers are written as they are (`-500.50`). A lookup filter takes an integer when the lookup model's key is
+one (`filter[divisi_biaya_id]=abc` is a 422).
+
+Performance: the list runs a fixed number of queries for any page size. That is one paginated select (source
+columns plus `latest`, lookup-label and aggregate subqueries), one count, one totals query, one query per pivot
+group for the columns and one grouped query per distinct pivot value source. The generated test asserts the same
+count for 2 and 15 rows. The export streams `chunk(500)` in the list's order (sort, then id: stable pages,
+constant memory), with the same pivot queries per chunk. Put indexes
+on the related tables' `(foreign key, period column)`.
+
 ### Security
 
 - Authorization on every route: `auth:api`, then a policy ability (permission + tenant). Policy method names are
@@ -165,6 +248,9 @@ lists). Error bodies follow the app's `ELGIBOR_RESPONSE_ENVELOPE` switch, as on 
 - CSV export guards against formula injection (cells starting with `= + - @` tab or CR get a leading quote). So
   normalised phone numbers (`+62...`) are exported as `'+62...`.
 - Search uses `lower(column) LIKE ? ESCAPE '\'` on every driver, so `%` and `_` in the input are literal.
+- Reports: query parameters are allow-listed (an unknown key is a 422), the self scope is applied on the server to
+  the list, detail and export, `formula` is compiled to PHP when generating (no `eval`), and every scope, filter
+  and period value is bound.
 - The generator puts spec text into code only as escaped literals (`var_export`) or comment-safe text. Stubs are
   plain PHP files from the package, and nothing user-supplied is evaluated. YAML tags and objects are refused.
 
@@ -172,7 +258,8 @@ lists). Error bodies follow the app's `ELGIBOR_RESPONSE_ENVELOPE` switch, as on 
 
 The kit declares none. Each generated module declares its permissions in `config/<table-kebab>.php`, where
 `authentication:sync-permissions` picks them up: `Module.Resource.{View,Create,Edit,Delete}`, `Export` (with
-`export`), one per workflow stage (`stages[].permission`), and one per lifecycle action.
+`export`), one per workflow stage (`stages[].permission`), and one per lifecycle action. A report declares
+`View`, plus `ViewAll` (or its `scope.self.unless_permission`) and `Export` when used.
 
 ## Events
 
@@ -200,6 +287,15 @@ tenant, the timeline under `workflow.type`, the real `UserProvisioner` creating 
 account (taken email) that still completes the approval, and a completed event applied once and only in its tenant
 (`Notification::fake()`, `approval-flow.events.sync`).
 
+A report's `tests/Feature/Modules/<Resource>Test.php` covers: 401; 403 per route (and Export without its
+permission); 422 for a missing or invalid period, an unknown parameter, `per_page` > 100, an unknown sort or
+filter; the self scope (own row only on the list, detail and export; ViewAll sees all; no attribute sees nothing);
+rows outside `scope.where` or the tenant; every sum/count aggregate counting only rows inside the period; `latest`;
+formulas being 0 with no data (safe divide); pivot keys/labels/values and `sum_as`; totals equal to the column sums;
+search (literal `%`), sort, lookup and `exists` filters (incl. the default); lookup options; the same query count
+for 2 and 15 rows; CSV header, rows, formula-injection-safe cells and the same filters; detail pagination,
+children and 404 outside the scope. Rows come from the source model's and related models' factories.
+
 CI (`generated` job) builds a laravel-starter app with `fixture/setup.sh` and runs `fixture/run.sh`. That
 generates the fixture specs, checks that a second run is a no-op, runs the generated tests on SQLite (envelope
 off and on), MySQL 8.4 and PostgreSQL 16, and runs PHPStan level 8 over the generated code.
@@ -207,7 +303,10 @@ off and on), MySQL 8.4 and PostgreSQL 16, and runs PHPStan level 8 over the gene
 ## Performance
 
 Generation (`esol:make-module`, in-command time, `salesman-basic.yaml`, 15 files / ~2,560 lines): 84-105 ms on a
-2-vCPU Intel Xeon Gold 6138 VM (PHP 8.4, podman). With artisan boot: under 1 s.
+2-vCPU Intel Xeon Gold 6138 VM (PHP 8.4, podman). With artisan boot: under 1 s. The `summary-bk.yaml` report
+(9 files / ~1,100 lines, including the app checks): 73-114 ms in-command and 435-536 ms wall with artisan boot,
+on the same machine. Its list endpoint answers a 15-row page of the seeded fixture (`SummaryBkSeeder`) in about
+115 ms with 10 queries in total (auth included), on SQLite in the test runner.
 
 Generated hot paths: the list and export are tenant-index-backed, eager-load lookups (constant query count,
 asserted in the generated test) and page through `paginate` / `lazyById(500)` (export memory is constant). The
