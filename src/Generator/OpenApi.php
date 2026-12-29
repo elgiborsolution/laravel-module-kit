@@ -181,6 +181,10 @@ final class OpenApi
         foreach ($r->columnsWhere(fn ($col) => $col['filter']) as $col) {
             $query[] = ['name' => "filter[{$col['name']}]", 'in' => 'query', 'schema' => $col['type'] === 'lookup' && ! $k->lookupInt($col) ? ['type' => 'string'] : self::reportScalar($col['type'])];
         }
+        if ($r->v12()) {
+            $query[] = ['name' => 'filter[id]', 'in' => 'query', 'schema' => (bool) ($c->report['source']['int'] ?? false) ? ['type' => 'string', 'pattern' => '^[0-9]{1,18}$'] : ['type' => 'string', 'maxLength' => 64],
+                'description' => 'Lock the report to one row (list, totals, export). ANDed with every scope: an id outside it gives an empty list.'];
+        }
         foreach ($r->filters as $f) {
             $query[] = ['name' => "filter[{$f['name']}]", 'in' => 'query', 'schema' => ['type' => 'boolean', 'description' => "{$f['label']}: 1 = with a {$f['relation']} row, 0 = without".($f['default'] !== null ? '; default '.($f['default'] ? '1' : '0') : '')]];
         }
@@ -247,12 +251,12 @@ final class OpenApi
         if ($r->detail !== null) {
             $detail = ['id' => ['type' => ['integer', 'string']]];
             foreach ($r->detail['columns'] as $col) {
-                $detail[\ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col)] = ['description' => "Raw value of {$col}"];
+                $detail[\ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col)] = self::detailColumn($col, $r->detail['labels'], $r->detail['types']);
             }
             if ($r->detail['children'] !== null) {
                 $child = ['id' => ['type' => ['integer', 'string']]];
                 foreach ($r->detail['children']['columns'] as $col) {
-                    $child[\ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col)] = ['description' => "Raw value of {$col}"];
+                    $child[\ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col)] = self::detailColumn($col, $r->detail['children']['labels'], $r->detail['children']['types']);
                 }
                 $detail['children'] = ['type' => 'array', 'items' => ['type' => 'object', 'properties' => $child]];
             }
@@ -268,6 +272,27 @@ final class OpenApi
         ];
 
         return json_encode($doc, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n";
+    }
+
+    /**
+     * Schema of a detail column: raw value (string item), or the 1.2 type's format.
+     *
+     * @param  array<string, string>  $labels
+     * @param  array<string, string>  $types
+     * @return array<string, mixed>
+     */
+    private static function detailColumn(string $col, array $labels, array $types): array
+    {
+        if (! isset($types[$col])) {
+            return ['description' => "Raw value of {$col}"];
+        }
+
+        return match ($types[$col]) {
+            'number', 'money', 'percent' => ['type' => ['number', 'null'], 'description' => "{$types[$col]} (2 decimals)"],
+            'date' => ['type' => ['string', 'null'], 'format' => 'date'],
+            'datetime' => ['type' => ['string', 'null'], 'description' => 'YYYY-MM-DD HH:MM:SS'],
+            default => ['type' => ['string', 'null']],
+        } + ['title' => $labels[$col] ?? $col];
     }
 
     /** @return array{type: string} */

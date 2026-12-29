@@ -2,7 +2,27 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased] - proposed 1.1.0
+## [Unreleased] - proposed 1.2.0
+
+### Added
+
+- `kind: report`, `version: 1.2`: `detail.columns[]` and `detail.children.columns[]` items may be
+  `{name, label?, type?}` (type `string|number|money|percent|date|datetime`). Typed numeric detail values are JSON
+  numbers rounded to 2 places, dates `YYYY-MM-DD`, datetimes `YYYY-MM-DD HH:MM:SS`. String items are unchanged.
+- `version: 1.2` reports: `filter[id]=<id>` on the list, totals and export locks the report to one row. It is
+  ANDed with every scope (tenant, `scope.where`, `scope.self`): an id outside them gives an empty list. Integer
+  keys take digits only (else 422). Documented in the OpenAPI fragment; generated tests cover own row, another
+  user's row (empty list, zero totals, header-only CSV), out-of-scope/other-tenant ids and non-digit ids.
+- Golden test for the 1.1 report fixtures (`tests/Fixtures/golden/specs/`, output from 1.1.0).
+
+### Changed
+
+- The schema accepts `version: 1.2`. A report spec may declare `1.1` or `1.2`; `{name, ...}` detail items need
+  `1.2`, and a 1.2 report can't name an exists filter `id`. 1.0 crud and 1.1 report specs generate byte-identical
+  files. Generated 1.2 report files say "module spec v1.2".
+- Fixture `summary-bk.yaml` is now `version: 1.2` with typed, labelled detail columns.
+
+## [1.1.0] - 2026-12-28
 
 ### Added
 

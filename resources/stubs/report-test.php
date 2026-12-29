@@ -408,6 +408,45 @@ class <?= $b ?>Test extends TestCase
 <?php endif; ?>
     }
 <?php endif; ?>
+<?php if ($r->v12()): ?>
+
+    public function test_filter_id_locks_the_report_to_one_row_inside_every_scope(): void
+    {
+        $row = $this->row();
+        $other = $this->row();
+        $user = $this->actor(<?= $viewer ?>);
+        $one = fn (mixed $id): array => ['filter' => ['id' => $id], 'per_page' => 100];
+
+        $this->assertSame([$row->getKey()], $this->ids($this->send($user, $this->uri($one($row->getKey())))->assertOk()));
+<?php if ($outOfScope !== null): ?>
+        $out = $this->row([<?= Php::str($outOfScope[0]) ?> => <?= $outOfScope[1] ?>]);
+        $this->assertSame([], $this->ids($this->send($user, $this->uri($one($out->getKey())))->assertOk())); // out of scope: empty, not 403/404
+<?php endif; ?>
+<?php if ($s->tenant): ?>
+        $foreign = $this->row(['tenant_id' => '2']);
+        $this->assertSame([], $this->ids($this->send($user, $this->uri($one($foreign->getKey())))->assertOk()));
+<?php endif; ?>
+<?php if ($self !== null): ?>
+        $own = $this->actor(['view'<?= $s->exportCsv ? ", 'export'" : '' ?>], [<?= Php::str($self['user_attribute']) ?> => $row->getAttribute(<?= Php::str($self['column']) ?>)]);
+        $this->assertSame([$row->getKey()], $this->ids($this->send($own, $this->uri($one($row->getKey())))->assertOk()));
+        $res = $this->send($own, $this->uri($one($other->getKey())))->assertOk(); // another salesman's row: nothing leaks
+        $this->assertSame([], $this->ids($res));
+<?php foreach ($totals as $col): ?>
+        $this->assertEquals(0, $res->json(<?= Php::str('meta.totals.'.$col['name']) ?>));
+<?php endforeach; ?>
+<?php if ($s->exportCsv): ?>
+        $this->assertCount(1, $this->csv($this->send($own, $this->uri($one($other->getKey()), '/export'))->assertOk())); // header only
+<?php endif; ?>
+<?php elseif ($totals !== []): ?>
+        $res = $this->send($user, $this->uri($one($other->getKey())))->assertOk();
+        $this->assertSame([$other->getKey()], $this->ids($res));
+<?php endif; ?>
+<?php if ($intKey): ?>
+        $this->send($user, $this->uri($one('abc')))->assertUnprocessable(); // integer key: digits only
+        $this->send($user, $this->uri($one('1.5')))->assertUnprocessable();
+<?php endif; ?>
+    }
+<?php endif; ?>
 <?php if ($bounds !== []): ?>
 
     public function test_period_relative_scope_conditions_are_exact(): void
@@ -782,6 +821,23 @@ class <?= $b ?>Test extends TestCase
         $this->assertCount(2, $first['children']);
         $this->assertSame(<?= Php::arr(array_merge(['id'], array_map(fn ($col) => ReportSpec::detailKey($col), $d['children']['columns']))) ?>, array_keys($first['children'][0]));
 <?php endif; ?>
+<?php foreach (array_merge([['$first', $d['types']]], $d['children'] !== null ? [["\$first['children'][0]", $d['children']['types']]] : []) as [$var, $types]): ?>
+<?php if ($types !== [] && $var === '$first' && $d['children'] === null): ?>
+        $first = $all[0];
+<?php endif; ?>
+<?php foreach ($types as $col => $type): ?>
+<?php $at = $var.'['.Php::str(ReportSpec::detailKey($col)).']'; ?>
+<?php if (in_array($type, ['number', 'money', 'percent'], true)): ?>
+        $this->assertTrue(is_int(<?= $at ?>) || is_float(<?= $at ?>), <?= Php::str($col.': a JSON number') ?>);
+<?php elseif ($type === 'date'): ?>
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) <?= $at ?>);
+<?php elseif ($type === 'datetime'): ?>
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', (string) <?= $at ?>);
+<?php else: ?>
+        $this->assertTrue(<?= $at ?> === null || is_string(<?= $at ?>));
+<?php endif; ?>
+<?php endforeach; ?>
+<?php endforeach; ?>
         $this->send($user, $this->uri([], '/999999999/detail'))->assertNotFound();
     }
 <?php endif; ?>

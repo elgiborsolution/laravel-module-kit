@@ -184,7 +184,7 @@ final class Context
 
     public function header(): string
     {
-        $version = $this->spec->isReport() ? '1.1' : '1'; // crud output stays byte-identical to 1.0
+        $version = $this->spec->report !== null ? $this->spec->report->version : '1'; // crud output stays byte-identical to 1.0
 
         return Php::comment(self::MARKER." from {$this->specName} (module spec v{$version}). Edit freely; regenerating with --force overwrites.");
     }

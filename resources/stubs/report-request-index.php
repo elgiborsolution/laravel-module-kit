@@ -79,6 +79,9 @@ class Index<?= $b ?>Request extends FormRequest
 <?php foreach ($r->filters as $f): ?>
             <?= Php::str('filter.'.$f['name']) ?> => ['nullable', 'boolean'],
 <?php endforeach; ?>
+<?php if ($r->v12()): ?>
+            'filter.id' => <?= (bool) ($c->report['source']['int'] ?? false) ? "['nullable', 'string', 'regex:/^[0-9]{1,18}$/']" : "['nullable', 'string', 'max:64']" ?>,
+<?php endif; ?>
         ];
     }
 

@@ -15,8 +15,8 @@ namespace ElgiborSolution\ModuleKit\Spec;
  * @phpstan-type Filter array{name: string, label: string, relation: string, period_column: string|null, where: WhereMap, default: bool|null}
  * @phpstan-type PivotValue array{fn: string, relation: string, column: string|null, match: string, period_column: string|null, where: WhereMap}
  * @phpstan-type Pivot array{key: string, group: string, from: string, where: WhereMap, label: string, lookup_key: string|null, order_by: string|null, tenant: bool, sum_as: string|null, type: string, value: PivotValue}
- * @phpstan-type DetailChildren array{relation: string, columns: list<string>, order_by: string|null}
- * @phpstan-type Detail array{relation: string, period_column: string|null, columns: list<string>, order_by: string|null, children: DetailChildren|null}
+ * @phpstan-type DetailChildren array{relation: string, columns: list<string>, labels: array<string, string>, types: array<string, string>, order_by: string|null}
+ * @phpstan-type Detail array{relation: string, period_column: string|null, columns: list<string>, labels: array<string, string>, types: array<string, string>, order_by: string|null, children: DetailChildren|null}
  * @phpstan-type Period array{type: string, required: bool, default: string, max_days: int}
  * @phpstan-type SelfScope array{user_attribute: string, column: string, permission: string}
  */
@@ -40,7 +40,14 @@ final class ReportSpec
         public readonly array $filters,
         public readonly array $pivots,
         public readonly ?array $detail,
+        public readonly string $version = '1.1',
     ) {}
+
+    /** 1.2 additions: typed detail columns, filter[id]. */
+    public function v12(): bool
+    {
+        return $this->version === '1.2';
+    }
 
     /**
      * @param  callable(array<string, mixed>): bool  $predicate

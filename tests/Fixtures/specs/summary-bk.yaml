@@ -1,7 +1,7 @@
-# Read-only monthly report over existing tables (kit 1.1), shaped like simamat "Summary BK Salesman":
+# Read-only monthly report over existing tables (kit 1.2), shaped like simamat "Summary BK Salesman":
 # one row per salesman, period-bound aggregates, a pivot column per BK rule name, trip detail, CSV export.
 # Source models/tables: fixture/app/Models (Sales, SalesMeta, ...), fixture/database/migrations.
-version: 1.1
+version: 1.2                      # 1.2: typed detail columns, filter[id]
 kind: report
 module: Sales
 resource: SummaryBkSalesmen
@@ -43,8 +43,16 @@ pivot:
 detail:                           # GET {id}/detail: the salesman's trips (SPD) in the period + BK earned per trip
   relation: visitSchedules
   period_column: period_start
-  columns: [period_start, period_end]
+  columns:
+    - { name: period_start, label: Mulai, type: date }
+    - { name: period_end, label: Selesai, type: date }
   order_by: period_start
-  children: { relation: categoryBk, columns: [ketentuanName.name, kelompok_produk, customer_name, nominal_bk] }
+  children:
+    relation: categoryBk
+    columns:
+      - { name: ketentuanName.name, label: Ketentuan BK }
+      - { name: kelompok_produk, label: Kelompok produk }
+      - { name: customer_name, label: Toko }
+      - { name: nominal_bk, label: Nominal BK, type: money }
 export: [csv]
 menu: { parent: Team, label: Summary BK Salesman }

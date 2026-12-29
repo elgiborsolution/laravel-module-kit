@@ -87,11 +87,19 @@ if ($d !== null && $d['children'] !== null) {
     $withItems[array_search($d['children']['relation'], $with, true)] = Php::str($d['children']['relation']).' => fn ($q) => $q->orderBy('.Php::str($d['children']['order_by'] ?? $c->table($cr['model'])['key']).')';
 }
 $withExpr = '['.implode(', ', $withItems).']';
-$detailRow = function (array $columns, string $var, int $indent) {
+$detailRow = function (array $columns, array $types, string $var, int $indent) {
     $pad = str_repeat(' ', $indent);
     $out = $pad."'id' => {$var}->getKey(),\n";
     foreach ($columns as $col) {
-        $out .= $pad.Php::str(ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col))." => self::raw({$var}, ".Php::str($col)."),\n";
+        $raw = "self::raw({$var}, ".Php::str($col).')';
+        $value = match ($types[$col] ?? null) {
+            null => $raw,
+            'number', 'money', 'percent' => "self::number({$raw})",
+            'date' => "self::date({$raw})",
+            'datetime' => "self::datetime({$raw})",
+            default => "self::text({$raw})",
+        };
+        $out .= $pad.Php::str(ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col))." => {$value},\n";
     }
 
     return $out;
@@ -173,10 +181,10 @@ class <?= $c->controller() ?> extends Controller
             ->paginate($request->perPage());
 
         return $this->withMeta(ApiResponse::paginated($page->through(fn (Model $row): array => [
-<?= $detailRow($d['columns'], '$row', 12) ?>
+<?= $detailRow($d['columns'], $d['types'], '$row', 12) ?>
 <?php if ($d['children'] !== null): ?>
             'children' => array_map(fn (Model $child): array => [
-<?= $detailRow($d['children']['columns'], '$child', 16) ?>
+<?= $detailRow($d['children']['columns'], $d['children']['types'], '$child', 16) ?>
             ], self::children($row, <?= Php::str($d['children']['relation']) ?>)),
 <?php endif; ?>
         ])), ['period' => ['start' => $period['start']->toDateString(), 'end' => $period['end']->toDateString()]]);
@@ -321,6 +329,11 @@ class <?= $c->controller() ?> extends Controller
 <?php $a = $col['aggregate']; $fn = 'with'.ucfirst((string) $a['fn']); $inner = '$q'.ReportCode::whereMap($a['where']); ?>
         $query-><?= $fn ?>([<?= Php::str($a['relation'].' as '.$col['name']) ?> => fn (Builder $q) => <?= $a['period_column'] !== null ? 'self::inPeriod('.$inner.', '.Php::str($a['period_column']).', $period)' : $inner ?>]<?= $a['column'] !== null ? ', '.Php::str($a['column']) : '' ?>);
 <?php endforeach; ?>
+<?php if ($r->v12()): ?>
+        if (($id = $request->filter('id')) !== null) {
+            $query->where(<?= $k->q($key) ?>, <?= (bool) ($c->report['source']['int'] ?? false) ? '(int) $id' : '(string) $id' ?>); // one row, inside every scope above
+        }
+<?php endif; ?>
 <?php foreach ($r->columnsWhere(fn ($col) => $col['filter']) as $col): ?>
         if (($value = $request->filter(<?= Php::str($col['name']) ?>)) !== null) {
             $query->where(<?= $k->q($col['name']) ?>, <?= match ($col['type']) { 'integer' => '(int) $value', 'boolean' => 'filter_var($value, FILTER_VALIDATE_BOOLEAN)', 'lookup' => $k->lookupInt($col) ? '(int) $value' : '(string) $value', default => '(string) $value' } ?>);
@@ -589,6 +602,22 @@ class <?= $c->controller() ?> extends Controller
         $number = round((float) $value, 2);
 
         return floor($number) === $number && abs($number) < PHP_INT_MAX ? (int) $number : $number;
+    }
+<?php endif; ?>
+<?php if ($h['date']): ?>
+
+    /** Detail date: YYYY-MM-DD. */
+    private static function date(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? CarbonImmutable::parse($value)->toDateString() : null;
+    }
+<?php endif; ?>
+<?php if ($h['datetime']): ?>
+
+    /** Detail datetime: YYYY-MM-DD HH:MM:SS (as stored, no time zone conversion). */
+    private static function datetime(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? CarbonImmutable::parse($value)->format('Y-m-d H:i:s') : null;
     }
 <?php endif; ?>
 <?php if ($h['boolean']): ?>
