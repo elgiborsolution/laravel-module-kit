@@ -606,18 +606,32 @@ class <?= $c->controller() ?> extends Controller
 <?php endif; ?>
 <?php if ($h['date']): ?>
 
-    /** Detail date: YYYY-MM-DD. */
+    /** Detail date: YYYY-MM-DD; null for empty, zero (0000-00-00) or unparseable values (one bad row must not fail the page). */
     private static function date(mixed $value): ?string
     {
-        return is_string($value) && $value !== '' ? CarbonImmutable::parse($value)->toDateString() : null;
+        return self::moment($value)?->toDateString();
     }
 <?php endif; ?>
 <?php if ($h['datetime']): ?>
 
-    /** Detail datetime: YYYY-MM-DD HH:MM:SS (as stored, no time zone conversion). */
+    /** Detail datetime: YYYY-MM-DD HH:MM:SS as stored (no time zone conversion; fractions and offsets dropped); null like date(). */
     private static function datetime(mixed $value): ?string
     {
-        return is_string($value) && $value !== '' ? CarbonImmutable::parse($value)->format('Y-m-d H:i:s') : null;
+        return self::moment($value)?->format('Y-m-d H:i:s');
+    }
+<?php endif; ?>
+<?php if ($h['date'] || $h['datetime']): ?>
+
+    private static function moment(mixed $value): ?CarbonImmutable
+    {
+        if (! is_string($value) || trim($value) === '' || str_starts_with($value, '0000-00-00')) {
+            return null;
+        }
+        try {
+            return CarbonImmutable::parse($value);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 <?php endif; ?>
 <?php if ($h['boolean']): ?>

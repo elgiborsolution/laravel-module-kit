@@ -785,6 +785,28 @@ class <?= $b ?>Test extends TestCase
 <?php endif; ?>
 <?php if ($d !== null): ?>
 <?php $dk = $c->table($dr['model'])['key']; ?>
+<?php
+// 1.2 typed detail columns: numeric cells get a value that needs rounding (where the column can hold it), date
+// cells unparseable and zero values (text columns everywhere, date columns on SQLite only).
+$exact = function (array $types, string $table) use ($c): array {
+    $out = [];
+    foreach ($types as $col => $type) {
+        if (in_array($type, ['number', 'money', 'percent'], true) && ! str_contains($col, '.') && preg_match('/decimal|numeric|real|double|float|char|text/', $c->columnType($table, $col)) === 1) {
+            $out[$col] = "'1234.565'";
+        }
+    }
+
+    return $out;
+};
+$dExact = $exact($d['types'], $dr['table']);
+$cExact = $d['children'] !== null ? $exact($d['children']['types'], $cr['table']) : [];
+$badDates = [];
+foreach ($d['types'] as $col => $type) {
+    if (in_array($type, ['date', 'datetime'], true) && ! str_contains($col, '.') && $col !== $d['period_column']) {
+        $badDates[$col] = [$type, preg_match('/char|text|string/', $c->columnType($dr['table'], $col)) === 1];
+    }
+}
+?>
 
     public function test_detail_is_paginated_and_scoped(): void
     {
@@ -794,7 +816,7 @@ class <?= $b ?>Test extends TestCase
         $before = (int) $this->send($user, $detail)->assertOk()->json('meta.total'); // rows the default filters needed
         $details = [];
         for ($i = 0; $i < 3; $i++) {
-            $details[] = <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?><?= $d['period_column'] !== null ? ', '.Php::str($d['period_column']).' => '.$inDate : '' ?>]);
+            $details[] = <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?><?= $d['period_column'] !== null ? ', '.Php::str($d['period_column']).' => '.$inDate : '' ?><?= $dExact !== [] ? ', '.$attrs($dExact) : '' ?>]);
         }
 <?php if ($d['period_column'] !== null): ?>
         <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?>, <?= Php::str($d['period_column']) ?> => <?= $outDate ?>]);
@@ -802,7 +824,7 @@ class <?= $b ?>Test extends TestCase
 <?php if ($d['children'] !== null): ?>
 <?php $C = ReportCode::short($cr['model']); ?>
         foreach ([1, 2] as $n) {
-            <?= $C ?>::factory()->create([<?= Php::str((string) $cr['foreign_key']) ?> => $details[0]->getAttribute(<?= Php::str((string) $cr['local_key']) ?>)]);
+            <?= $C ?>::factory()->create([<?= Php::str((string) $cr['foreign_key']) ?> => $details[0]->getAttribute(<?= Php::str((string) $cr['local_key']) ?>)<?= $cExact !== [] ? ', '.$attrs($cExact) : '' ?>]);
         }
 <?php endif; ?>
 
@@ -827,7 +849,9 @@ class <?= $b ?>Test extends TestCase
 <?php endif; ?>
 <?php foreach ($types as $col => $type): ?>
 <?php $at = $var.'['.Php::str(ReportSpec::detailKey($col)).']'; ?>
-<?php if (in_array($type, ['number', 'money', 'percent'], true)): ?>
+<?php if (isset(($var === '$first' ? $dExact : $cExact)[$col])): ?>
+        $this->assertSame(1234.57, <?= $at ?>, <?= Php::str($col.': JSON number rounded to 2 places') ?>);
+<?php elseif (in_array($type, ['number', 'money', 'percent'], true)): ?>
         $this->assertTrue(is_int(<?= $at ?>) || is_float(<?= $at ?>), <?= Php::str($col.': a JSON number') ?>);
 <?php elseif ($type === 'date'): ?>
         $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) <?= $at ?>);
@@ -837,6 +861,23 @@ class <?= $b ?>Test extends TestCase
         $this->assertTrue(<?= $at ?> === null || is_string(<?= $at ?>));
 <?php endif; ?>
 <?php endforeach; ?>
+<?php endforeach; ?>
+<?php foreach ($badDates as $col => [$type, $text]): ?>
+
+        // <?= $col ?>: unparseable and zero <?= $type ?>s are null, and the page still renders
+<?php if (! $text): ?>
+        if (DB::getDriverName() === 'sqlite') { // a <?= $type ?> column elsewhere rejects these values
+<?php endif; ?>
+<?php $pad = $text ? '        ' : '            '; ?>
+<?php foreach (['31/12/2026', $type === 'date' ? '0000-00-00' : '0000-00-00 00:00:00'] as $bi => $badValue): ?>
+<?= $pad ?>$bad<?= $bi ?> = <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?><?= $d['period_column'] !== null ? ', '.Php::str($d['period_column']).' => '.$inDate : '' ?>, <?= Php::str($col) ?> => <?= Php::str($badValue) ?>]);
+<?php endforeach; ?>
+<?= $pad ?>$rows = array_column((array) $this->send($user, $this->uri(['per_page' => 100], '/'.$row->getKey().'/detail'))->assertOk()->json('data'), null, 'id');
+<?= $pad ?>$this->assertNull($rows[$bad0->getKey()][<?= Php::str(ReportSpec::detailKey($col)) ?>]);
+<?= $pad ?>$this->assertNull($rows[$bad1->getKey()][<?= Php::str(ReportSpec::detailKey($col)) ?>]);
+<?php if (! $text): ?>
+        }
+<?php endif; ?>
 <?php endforeach; ?>
         $this->send($user, $this->uri([], '/999999999/detail'))->assertNotFound();
     }

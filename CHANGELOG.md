@@ -8,7 +8,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 - `kind: report`, `version: 1.2`: `detail.columns[]` and `detail.children.columns[]` items may be
   `{name, label?, type?}` (type `string|number|money|percent|date|datetime`). Typed numeric detail values are JSON
-  numbers rounded to 2 places, dates `YYYY-MM-DD`, datetimes `YYYY-MM-DD HH:MM:SS`. String items are unchanged.
+  numbers rounded to 2 places, dates `YYYY-MM-DD`, datetimes `YYYY-MM-DD HH:MM:SS` (fractions/offsets dropped);
+  empty, zero or unparseable dates are `null` instead of failing the page. String items are unchanged.
 - `version: 1.2` reports: `filter[id]=<id>` on the list, totals and export locks the report to one row. It is
   ANDed with every scope (tenant, `scope.where`, `scope.self`): an id outside them gives an empty list. Integer
   keys take digits only (else 422). Documented in the OpenAPI fragment; generated tests cover own row, another
@@ -20,7 +21,9 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - The schema accepts `version: 1.2`. A report spec may declare `1.1` or `1.2`; `{name, ...}` detail items need
   `1.2`, and a 1.2 report can't name an exists filter `id`. 1.0 crud and 1.1 report specs generate byte-identical
   files. Generated 1.2 report files say "module spec v1.2".
-- Fixture `summary-bk.yaml` is now `version: 1.2` with typed, labelled detail columns.
+- Fixtures `summary-bk.yaml` (typed, labelled detail columns) and `sales-activity.yaml` are now `version: 1.2`
+  (their 1.1 copies stay in the golden test). Fixture tables: `sales_visit_schedules.period_end` is a text date and
+  `achievement_category_bks.nominal_bk` has 3 decimals, so the generated tests cover bad dates and rounding.
 
 ## [1.1.0] - 2026-12-28
 

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $id
  * @property int $sales_id
  * @property string $period_start
- * @property string $period_end
+ * @property string|null $period_end
  */
 class VisitSchedule extends Model
 {

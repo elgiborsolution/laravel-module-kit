@@ -175,7 +175,7 @@ as before (golden tests).
 | `formula` | A fixed grammar, parsed when generating and compiled to PHP, never `eval`'d: `ratio(a, b)`, `percent(a, b)` (0-100), `diff(a, b)`, `sum(a, ...)`, `mean_nonzero(a, ...)`, `min(...)`, `max(...)`, numbers, and numeric columns (formulas can only read formulas declared above them). Dividing by 0 or null gives **0** |
 | `filters[]` | `{name, type: exists, relation, period_column, where, default}`: `?filter[name]=1` keeps rows that have a related row in the period, `0` keeps rows without one, and an absent param applies `default` |
 | `pivot[]` | `{key, group, from, where, label, lookup_key, order_by, tenant, sum_as, type, value: {fn: sum\|count, relation, column, match, period_column, where}}`: one numeric column per row of the `from` lookup table, under `row.pivot.<key>_<lookup id>`. `sum_as` adds a row column holding the group's sum, which formulas can use. `type` (`number` default, `money`, `percent`) is the cells' display type, sent as `meta.pivot[].type` |
-| `detail` | `{relation, period_column, columns, order_by, children: {relation, columns, order_by}}`: `GET {id}/detail`, the row's related rows (hasMany), paginated. Columns can be `relation.column` (belongsTo/hasOne), output as `relation_column`. A column is a string (raw DB value) or, with `version: 1.2`, `{name, label, type}`: `type` `string` (default), `number`/`money`/`percent` (JSON number, 2 decimals), `date` (`YYYY-MM-DD`), `datetime` (`YYYY-MM-DD HH:MM:SS`); `label` is for the UI header |
+| `detail` | `{relation, period_column, columns, order_by, children: {relation, columns, order_by}}`: `GET {id}/detail`, the row's related rows (hasMany), paginated. Columns can be `relation.column` (belongsTo/hasOne), output as `relation_column`. A column is a string (raw DB value) or, with `version: 1.2`, `{name, label, type}`: `type` `string` (default), `number`/`money`/`percent` (JSON number, 2 decimals), `date` (`YYYY-MM-DD`), `datetime` (`YYYY-MM-DD HH:MM:SS` as stored: no time zone conversion, fractional seconds and offsets dropped); empty, zero (`0000-00-00`) or unparseable dates are `null`; `label` is for the UI header |
 | `export` | `[csv]`: streamed, gated by its own `Export` permission |
 | `menu` | As in crud |
 
@@ -224,7 +224,9 @@ An aggregate or pivot cell with no data is `0`. `meta.pivot` lists every pivot c
 has every key. `meta.totals` appears only when a column has `total: true`; it covers every filtered row, not just the
 page. `filter[id]` (`version: 1.2`) locks the list, totals and export to one row; it is ANDed with every scope
 (tenant, `scope.where`, `scope.self`), so an id outside them gives an empty list (no 403/404), and an integer key
-takes digits only (else 422). Detail rows are `{id, <columns>, children: [...]}` with raw column values (typed
+takes digits only (else 422). It also stacks with the list filters, including exists filters with a `default`
+(summary-bk's `has_spd` defaults to 1, so a locked salesman without an SPD gives an empty list): an embedding page
+that wants the row regardless passes those filters explicitly (`filter[has_spd]=0` / `1`). Detail rows are `{id, <columns>, children: [...]}` with raw column values (typed
 values for 1.2 `{name, type}` columns). CSV columns are the listed
 columns (lookup labels instead of ids), then one `<group>: <label>` per pivot column, in the list's sort order.
 Text cells (header included) starting with tab or CR, or with `= + - @` after leading whitespace, get a `'`

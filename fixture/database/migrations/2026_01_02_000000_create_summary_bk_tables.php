@@ -47,7 +47,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('sales_id')->constrained('sales');
             $table->date('period_start');
-            $table->date('period_end');
+            $table->string('period_end', 32)->nullable(); // legacy text date: detail `type: date` must survive bad and zero values
             $table->timestamps();
             $table->index(['sales_id', 'period_start']);
         });
@@ -87,7 +87,7 @@ return new class extends Migration
             $table->string('kelompok_produk', 64)->nullable();
             $table->string('customer_name')->nullable();
             $table->date('tanggal');
-            $table->decimal('nominal_bk', 18, 2)->default(0);
+            $table->decimal('nominal_bk', 18, 3)->default(0); // 3 places: detail `type: money` rounds to 2
             $table->boolean('approved')->default(true);
             $table->timestamps();
             $table->index(['sales_id', 'tanggal']);
