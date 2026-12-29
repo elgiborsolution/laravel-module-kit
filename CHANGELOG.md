@@ -2,7 +2,33 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased] - proposed 1.1.0
+## [Unreleased] - proposed 1.2.0
+
+### Added
+
+- `kind: report`, `version: 1.2`: `detail.columns[]` and `detail.children.columns[]` items may be
+  `{name, label?, type?}` (type `string|number|money|percent|date|datetime`). Typed numeric detail values are JSON
+  numbers rounded to 2 places, dates `YYYY-MM-DD`, datetimes `YYYY-MM-DD HH:MM:SS` (fractions/offsets dropped);
+  only real `YYYY-MM-DD[ HH:MM:SS]` values are read (strict, no relative dates); anything else is `null` instead of
+  failing the page. String items are unchanged.
+- `version: 1.2` reports: exists filters accept `1`, `0` or `all` (`all` = not applied, skipping a `default`), so
+  an embedded `filter[id]` report can show its row regardless of e.g. `has_spd`.
+- `version: 1.2` reports: `filter[id]=<id>` on the list, totals and export locks the report to one row. It is
+  ANDed with every scope (tenant, `scope.where`, `scope.self`): an id outside them gives an empty list. Integer
+  keys take digits only (else 422). Documented in the OpenAPI fragment; generated tests cover own row, another
+  user's row (empty list, zero totals, header-only CSV), out-of-scope/other-tenant ids and non-digit ids.
+- Golden test for the 1.1 report fixtures (`tests/Fixtures/golden/specs/`, output from 1.1.0).
+
+### Changed
+
+- The schema accepts `version: 1.2`. A report spec may declare `1.1` or `1.2`; `{name, ...}` detail items need
+  `1.2`, and a 1.2 report can't name an exists filter `id`. 1.0 crud and 1.1 report specs generate byte-identical
+  files. Generated 1.2 report files say "module spec v1.2".
+- Fixtures `summary-bk.yaml` (typed, labelled detail columns) and `sales-activity.yaml` are now `version: 1.2`
+  (their 1.1 copies stay in the golden test). Fixture tables: `sales_visit_schedules.period_end` is a text date and
+  `achievement_category_bks.nominal_bk` has 3 decimals, so the generated tests cover bad dates and rounding.
+
+## [1.1.0] - 2026-12-28
 
 ### Added
 

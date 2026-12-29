@@ -408,6 +408,54 @@ class <?= $b ?>Test extends TestCase
 <?php endif; ?>
     }
 <?php endif; ?>
+<?php if ($r->v12()): ?>
+
+    public function test_filter_id_locks_the_report_to_one_row_inside_every_scope(): void
+    {
+        $row = $this->row();
+        $other = $this->row();
+        $user = $this->actor(<?= $viewer ?>);
+        $one = fn (mixed $id): array => ['filter' => ['id' => $id], 'per_page' => 100];
+
+        $this->assertSame([$row->getKey()], $this->ids($this->send($user, $this->uri($one($row->getKey())))->assertOk()));
+<?php if ($outOfScope !== null): ?>
+        $out = $this->row([<?= Php::str($outOfScope[0]) ?> => <?= $outOfScope[1] ?>]);
+        $this->assertSame([], $this->ids($this->send($user, $this->uri($one($out->getKey())))->assertOk())); // out of scope: empty, not 403/404
+<?php endif; ?>
+<?php if ($s->tenant): ?>
+        $foreign = $this->row(['tenant_id' => '2']);
+        $this->assertSame([], $this->ids($this->send($user, $this->uri($one($foreign->getKey())))->assertOk()));
+<?php endif; ?>
+<?php if ($self !== null): ?>
+        $own = $this->actor(['view'<?= $s->exportCsv ? ", 'export'" : '' ?>], [<?= Php::str($self['user_attribute']) ?> => $row->getAttribute(<?= Php::str($self['column']) ?>)]);
+        $this->assertSame([$row->getKey()], $this->ids($this->send($own, $this->uri($one($row->getKey())))->assertOk()));
+        $res = $this->send($own, $this->uri($one($other->getKey())))->assertOk(); // another salesman's row: nothing leaks
+        $this->assertSame([], $this->ids($res));
+<?php foreach ($totals as $col): ?>
+        $this->assertEquals(0, $res->json(<?= Php::str('meta.totals.'.$col['name']) ?>));
+<?php endforeach; ?>
+<?php if ($s->exportCsv): ?>
+        $this->assertCount(1, $this->csv($this->send($own, $this->uri($one($other->getKey()), '/export'))->assertOk())); // header only
+<?php endif; ?>
+<?php elseif ($totals !== []): ?>
+        $res = $this->send($user, $this->uri($one($other->getKey())))->assertOk();
+        $this->assertSame([$other->getKey()], $this->ids($res));
+<?php endif; ?>
+<?php foreach ($requiredFilters as [$f, $rel]): ?>
+        $bare = $this->row([], false); // no <?= $f['relation'] ?> row: hidden by the <?= $f['name'] ?> default
+        $this->assertSame([], $this->ids($this->send($user, $this->uri($one($bare->getKey())))->assertOk()));
+        $this->assertSame([$bare->getKey()], $this->ids($this->send($user, $this->uri(['filter' => ['id' => $bare->getKey(), <?= Php::str($f['name']) ?> => 'all']]))->assertOk())); // all: filter not applied
+        $all = $this->ids($this->send($user, $this->uri(['filter' => [<?= Php::str($f['name']) ?> => 'all'], 'per_page' => 100]))->assertOk());
+        $this->assertContains($row->getKey(), $all); // with a <?= $f['relation'] ?> row too: not "0"
+        $this->assertContains($bare->getKey(), $all);
+        $this->send($user, $this->uri(['filter' => [<?= Php::str($f['name']) ?> => 'yes']]))->assertUnprocessable();
+<?php endforeach; ?>
+<?php if ($intKey): ?>
+        $this->send($user, $this->uri($one('abc')))->assertUnprocessable(); // integer key: digits only
+        $this->send($user, $this->uri($one('1.5')))->assertUnprocessable();
+<?php endif; ?>
+    }
+<?php endif; ?>
 <?php if ($bounds !== []): ?>
 
     public function test_period_relative_scope_conditions_are_exact(): void
@@ -746,6 +794,28 @@ class <?= $b ?>Test extends TestCase
 <?php endif; ?>
 <?php if ($d !== null): ?>
 <?php $dk = $c->table($dr['model'])['key']; ?>
+<?php
+// 1.2 typed detail columns: numeric cells get a value that needs rounding (where the column can hold it), date
+// cells unparseable and zero values (text columns everywhere, date columns on SQLite only).
+$exact = function (array $types, string $table) use ($c): array {
+    $out = [];
+    foreach ($types as $col => $type) {
+        if (in_array($type, ['number', 'money', 'percent'], true) && ! str_contains($col, '.') && preg_match('/decimal|numeric|real|double|float|char|text/', $c->columnType($table, $col)) === 1) {
+            $out[$col] = "'1234.565'";
+        }
+    }
+
+    return $out;
+};
+$dExact = $exact($d['types'], $dr['table']);
+$cExact = $d['children'] !== null ? $exact($d['children']['types'], $cr['table']) : [];
+$badDates = [];
+foreach ($d['types'] as $col => $type) {
+    if (in_array($type, ['date', 'datetime'], true) && ! str_contains($col, '.') && $col !== $d['period_column']) {
+        $badDates[$col] = [$type, preg_match('/char|text|string/', $c->columnType($dr['table'], $col)) === 1];
+    }
+}
+?>
 
     public function test_detail_is_paginated_and_scoped(): void
     {
@@ -755,7 +825,7 @@ class <?= $b ?>Test extends TestCase
         $before = (int) $this->send($user, $detail)->assertOk()->json('meta.total'); // rows the default filters needed
         $details = [];
         for ($i = 0; $i < 3; $i++) {
-            $details[] = <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?><?= $d['period_column'] !== null ? ', '.Php::str($d['period_column']).' => '.$inDate : '' ?>]);
+            $details[] = <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?><?= $d['period_column'] !== null ? ', '.Php::str($d['period_column']).' => '.$inDate : '' ?><?= $dExact !== [] ? ', '.$attrs($dExact) : '' ?>]);
         }
 <?php if ($d['period_column'] !== null): ?>
         <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?>, <?= Php::str($d['period_column']) ?> => <?= $outDate ?>]);
@@ -763,7 +833,7 @@ class <?= $b ?>Test extends TestCase
 <?php if ($d['children'] !== null): ?>
 <?php $C = ReportCode::short($cr['model']); ?>
         foreach ([1, 2] as $n) {
-            <?= $C ?>::factory()->create([<?= Php::str((string) $cr['foreign_key']) ?> => $details[0]->getAttribute(<?= Php::str((string) $cr['local_key']) ?>)]);
+            <?= $C ?>::factory()->create([<?= Php::str((string) $cr['foreign_key']) ?> => $details[0]->getAttribute(<?= Php::str((string) $cr['local_key']) ?>)<?= $cExact !== [] ? ', '.$attrs($cExact) : '' ?>]);
         }
 <?php endif; ?>
 
@@ -782,6 +852,45 @@ class <?= $b ?>Test extends TestCase
         $this->assertCount(2, $first['children']);
         $this->assertSame(<?= Php::arr(array_merge(['id'], array_map(fn ($col) => ReportSpec::detailKey($col), $d['children']['columns']))) ?>, array_keys($first['children'][0]));
 <?php endif; ?>
+<?php foreach (array_merge([['$first', $d['types']]], $d['children'] !== null ? [["\$first['children'][0]", $d['children']['types']]] : []) as [$var, $types]): ?>
+<?php if ($types !== [] && $var === '$first' && $d['children'] === null): ?>
+        $first = $all[0];
+<?php endif; ?>
+<?php foreach ($types as $col => $type): ?>
+<?php $at = $var.'['.Php::str(ReportSpec::detailKey($col)).']'; ?>
+<?php if (isset(($var === '$first' ? $dExact : $cExact)[$col])): ?>
+        $this->assertSame(1234.57, <?= $at ?>, <?= Php::str($col.': JSON number rounded to 2 places') ?>);
+<?php elseif (in_array($type, ['number', 'money', 'percent'], true)): ?>
+        $this->assertTrue(is_int(<?= $at ?>) || is_float(<?= $at ?>), <?= Php::str($col.': a JSON number') ?>);
+<?php elseif ($type === 'date'): ?>
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) <?= $at ?>);
+<?php elseif ($type === 'datetime'): ?>
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', (string) <?= $at ?>);
+<?php else: ?>
+        $this->assertTrue(<?= $at ?> === null || is_string(<?= $at ?>));
+<?php endif; ?>
+<?php endforeach; ?>
+<?php endforeach; ?>
+<?php foreach ($badDates as $col => [$type, $text]): ?>
+
+        // <?= $col ?>: unparseable and zero <?= $type ?>s are null, and the page still renders
+<?php if (! $text): ?>
+        if (DB::getDriverName() === 'sqlite') { // a <?= $type ?> column elsewhere rejects these values
+<?php endif; ?>
+<?php $pad = $text ? '        ' : '            '; ?>
+<?php $badValues = $type === 'date' ? ['31/12/2026', '0000-00-00', 'Friday', 'next week', '2026-02-30'] : ['31/12/2026', '0000-00-00 00:00:00', 'Friday 10:00', 'next week', '2026-02-30 10:00:00']; ?>
+<?= $pad ?>$bad = [];
+<?= $pad ?>foreach (<?= Php::arr($badValues) ?> as $value) {
+<?= $pad ?>    $bad[] = <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?><?= $d['period_column'] !== null ? ', '.Php::str($d['period_column']).' => '.$inDate : '' ?>, <?= Php::str($col) ?> => $value]);
+<?= $pad ?>}
+<?= $pad ?>$rows = array_column((array) $this->send($user, $this->uri(['per_page' => 100], '/'.$row->getKey().'/detail'))->assertOk()->json('data'), null, 'id');
+<?= $pad ?>foreach ($bad as $model) {
+<?= $pad ?>    $this->assertNull($rows[$model->getKey()][<?= Php::str(ReportSpec::detailKey($col)) ?>], (string) $model->getAttribute(<?= Php::str($col) ?>));
+<?= $pad ?>}
+<?php if (! $text): ?>
+        }
+<?php endif; ?>
+<?php endforeach; ?>
         $this->send($user, $this->uri([], '/999999999/detail'))->assertNotFound();
     }
 <?php endif; ?>

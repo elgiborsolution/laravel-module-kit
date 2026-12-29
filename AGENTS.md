@@ -19,7 +19,7 @@ Dev-only generator: `php artisan esol:make-module {spec} {--dry-run} {--force}` 
 | `resources/stubs/*.php` | Plain PHP templates (no eval); the newline after a closing `?>` is dropped, so leave an empty line after a line ending in an echo |
 | `src/Console/MakeModuleCommand.php` | Load -> package check -> plan -> conflict check -> write -> register provider |
 | `fixture/` | laravel-starter fixture app for CI: lookup models, the report fixture's source tables/models/factories/seeder, `setup.sh`, `run.sh`, PHPStan config for generated code |
-| `tests/Fixtures/golden/` | Files kit 1.0.0 generated for the 3 crud fixtures. `GoldenOutputTest` must stay green: never regenerate them to make a change pass |
+| `tests/Fixtures/golden/` | Files kit 1.0.0 generated for the 3 crud fixtures (`GoldenOutputTest`) and kit 1.1.0 for the 2 report fixtures (`specs/` frozen copies, `ReportGenerationTest`). Must stay green: never regenerate them to make a change pass |
 
 ## Rules for changing the generator
 
@@ -31,7 +31,8 @@ Dev-only generator: `php artisan esol:make-module {spec} {--dry-run} {--force}` 
 - Every change to generated output must keep the fixture app green: `fixture/setup.sh <starter> .` then
   `fixture/run.sh` in the app (SQLite, MySQL 8.4, PostgreSQL 16, envelope on/off, PHPStan level 8).
 - New spec keys: schema + `SpecLoader` (semantic rules with paths) + stubs + README spec table + tests.
-- Backward compatibility: a crud spec valid under 1.0 must generate byte-identical files (golden test). Report-only
+- Backward compatibility: a crud spec valid under 1.0, and a report spec valid under 1.1, must generate byte-identical
+  files (golden tests). New report behaviour is gated on the spec's version (`ReportSpec::v12()`). Report-only
   code goes in `report-*` stubs and the `ModuleGenerator::report()` branch.
 - Reports: the API contract (row keys, `pivot`, `meta.period/pivot/totals`, detail `children`, CSV columns) is
   shared with the `@elgiborsolution/ui` report schematic. Change it only together with the UI, and record it in

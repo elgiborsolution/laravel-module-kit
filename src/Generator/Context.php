@@ -64,6 +64,15 @@ final class Context
         return $tables[$class] ?? throw new \LogicException("No facts for model {$class}");
     }
 
+    /** kind: report: database type name of a column ('' when its table was not inspected). */
+    public function columnType(string $table, string $column): string
+    {
+        /** @var array<string, array<string, string>> $types */
+        $types = $this->report['types'] ?? [];
+
+        return strtolower($types[$table][$column] ?? '');
+    }
+
     /** kind: report: whether a column holds a time of day (datetime/timestamp), when its table was inspected. */
     public function isDatetime(string $table, string $column): bool
     {
@@ -184,7 +193,7 @@ final class Context
 
     public function header(): string
     {
-        $version = $this->spec->isReport() ? '1.1' : '1'; // crud output stays byte-identical to 1.0
+        $version = $this->spec->report !== null ? $this->spec->report->version : '1'; // crud output stays byte-identical to 1.0
 
         return Php::comment(self::MARKER." from {$this->specName} (module spec v{$version}). Edit freely; regenerating with --force overwrites.");
     }

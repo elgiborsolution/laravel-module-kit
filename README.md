@@ -90,7 +90,7 @@ Baru"): `tests/Fixtures/specs/salesman.yaml`.
 | `on_approved.provision_user` | auth 3.2 `UserProvisioner`: `<users column>: <field>` pairs (laravel-starter: `phone_number: phone, name: name, email: email`), `roles` (exactly one role name; the role must exist), `activation_channels` (`mail`, `whatsapp`, `esolution-email`), `match` (a mapped column: link a still-pending user with that value and the same role instead of a 409), `force_link` (bool, needs `match`, passed as `forceLink`). Privileged columns (`id`, `roles_id`, `uuid`, `tenant_id`, `is_admin`, `email_verified_at`, `two_factor_*`, `password*`, `remember_token`) are refused. When generating, the command reads the users table: every mapped column must exist, and every NOT NULL column without a default (other than those the provisioner fills) must come from a required field, so run `php artisan migrate` first |
 | `notifications` | `submitted\|approved\|rejected\|returned`: {`to`: `approvers` (submitted only) \| `requester`, `channels` (`database whatsapp esolution-email`), `template` (WhatsApp template, default `<table>_<event>`)} |
 | `export` | `[csv]`: streamed CSV of the filtered list |
-| `menu` | `parent` (menu key or label, normalised: `Team` -> `team`), `label`, `icon`, `order` |
+| `menu` | `parent` (menu key or label, normalised: `Team` -> `team`), `label`, `icon`, `order`. The parent must be a menu entry the app already has: otherwise `authentication:sync-menu` warns and shows the item at the top level (the fixture specs use `Team`/`Master Data`, which a plain starter doesn't have; the warning is harmless) |
 
 Rules the schema cannot express are checked too: unique names, reserved columns (`id`, `tenant_id`,
 `created_by`, `approval_status`, ...), `unique`/`exists` rules refused (use `unique: true` / `type: lookup`, which
@@ -158,8 +158,9 @@ lists). Error bodies follow the app's `ELGIBOR_RESPONSE_ENVELOPE` switch, as on 
 `kind: report` generates a read-only report over a model the app already has, for example a monthly summary
 with one row per salesman. The kit writes no migration and doesn't touch the model. Example:
 `tests/Fixtures/specs/summary-bk.yaml` (and `sales-activity.yaml` for tenant/date-range/count-pivot paths), a copy of simamat's "Summary BK Salesman" over the source tables in
-`fixture/database/migrations`. A report spec needs `version: 1.1`; crud specs accept `1` and `1.1`, and a 1.0 spec
-generates the same bytes as before.
+`fixture/database/migrations`. A report spec needs `version: 1.1` or `1.2` (1.2: typed detail columns and
+`filter[id]`); crud specs accept `1`, `1.1` and `1.2`. 1.0 crud specs and 1.1 report specs generate the same bytes
+as before (golden tests).
 
 | Key | Meaning |
 |---|---|
@@ -172,9 +173,9 @@ generates the same bytes as before.
 | `scope.self` | `{user_attribute, column, unless_permission}` (default `ViewAll`). Users without that permission only see rows where `<column>` equals their `<user_attribute>`, on the list, detail and export. With no attribute they see nothing |
 | `columns[]` | `name`, `label`, `type` (`string text integer decimal money percent boolean date datetime email phone lookup`), `search`, `sort`, `filter`, `list` (default `true`; `false` = filter or formula input only), `total` (sum/count aggregates, and formulas over totalled columns). The source is one of: a source column (default); `latest: {relation, column, order_by}` (newest related row, one subquery); `aggregate: {fn: sum\|count\|avg\|max\|min, relation, column, period_column, where: {col: value}}` (`withSum`/`withCount`/... bound to the period); `formula`; `lookup: {model, label, key, tenant}` (type `lookup`, name ends in `_id`) |
 | `formula` | A fixed grammar, parsed when generating and compiled to PHP, never `eval`'d: `ratio(a, b)`, `percent(a, b)` (0-100), `diff(a, b)`, `sum(a, ...)`, `mean_nonzero(a, ...)`, `min(...)`, `max(...)`, numbers, and numeric columns (formulas can only read formulas declared above them). Dividing by 0 or null gives **0** |
-| `filters[]` | `{name, type: exists, relation, period_column, where, default}`: `?filter[name]=1` keeps rows that have a related row in the period, `0` keeps rows without one, and an absent param applies `default` |
+| `filters[]` | `{name, type: exists, relation, period_column, where, default}`: `?filter[name]=1` keeps rows that have a related row in the period, `0` keeps rows without one, `all` (1.2) applies no filter, and an absent param applies `default` |
 | `pivot[]` | `{key, group, from, where, label, lookup_key, order_by, tenant, sum_as, type, value: {fn: sum\|count, relation, column, match, period_column, where}}`: one numeric column per row of the `from` lookup table, under `row.pivot.<key>_<lookup id>`. `sum_as` adds a row column holding the group's sum, which formulas can use. `type` (`number` default, `money`, `percent`) is the cells' display type, sent as `meta.pivot[].type` |
-| `detail` | `{relation, period_column, columns, order_by, children: {relation, columns, order_by}}`: `GET {id}/detail`, the row's related rows (hasMany), paginated. Columns can be `relation.column` (belongsTo/hasOne), output as `relation_column` |
+| `detail` | `{relation, period_column, columns, order_by, children: {relation, columns, order_by}}`: `GET {id}/detail`, the row's related rows (hasMany), paginated. Columns can be `relation.column` (belongsTo/hasOne), output as `relation_column`. A column is a string (raw DB value) or, with `version: 1.2`, `{name, label, type}`: `type` `string` (default), `number`/`money`/`percent` (JSON number, 2 decimals), `date` (`YYYY-MM-DD`), `datetime` (`YYYY-MM-DD HH:MM:SS` as stored: no time zone conversion, fractional seconds and offsets dropped); only `YYYY-MM-DD` (optionally with a ` `/`T` time, fractions, offset) real calendar dates are read; anything else (empty, `0000-00-00`, `2026-02-30`, `Friday`, `31/12/2026`) is `null`; `label` is for the UI header |
 | `export` | `[csv]`: streamed, gated by its own `Export` permission |
 | `menu` | As in crud |
 
@@ -194,7 +195,7 @@ error bodies follow `ELGIBOR_RESPONSE_ENVELOPE`:
 
 | Route | Ability |
 |---|---|
-| `GET /?period=YYYY-MM` (or `from`, `to`) `&page&per_page(<=100)&search&sort=col\|-col&filter[name]=v` | View |
+| `GET /?period=YYYY-MM` (or `from`, `to`) `&page&per_page(<=100)&search&sort=col\|-col&filter[name]=v&filter[id]=<id>` | View |
 | `GET /{id}/detail?period&page&per_page`. A row outside the user's scope, or a non-integer id when the key is an integer, is a 404 | View |
 | `GET /export?format=csv&<same filters and sort>`: `text/csv`, file `<resource-kebab>-<period>.csv` | Export |
 | `GET /lookups/{field}?search=` -> `[{value, label}]`, max 50 (lookup columns); any other parameter is a 422 | View |
@@ -221,7 +222,13 @@ A row contains `id`, the listed columns in spec order (a listed lookup column ad
 then `pivot` when the spec has one. Numbers are JSON numbers: SQL decimals rounded to 2 places, exact up to 2^53.
 An aggregate or pivot cell with no data is `0`. `meta.pivot` lists every pivot column in order (`{group, key, label, type}`, `type` always present), and every row
 has every key. `meta.totals` appears only when a column has `total: true`; it covers every filtered row, not just the
-page. Detail rows are `{id, <columns>, children: [...]}` with raw column values. CSV columns are the listed
+page. `filter[id]` (`version: 1.2`) locks the list, totals and export to one row; it is ANDed with every scope
+(tenant, `scope.where`, `scope.self`), so an id outside them gives an empty list (no 403/404), and an integer key
+takes digits only (else 422). It also stacks with the list filters, including exists filters with a `default`
+(summary-bk's `has_spd` defaults to 1, so a locked salesman without an SPD gives an empty list): an embedding page
+that wants the row regardless sends `filter[has_spd]=all`. In 1.2 an exists filter takes `1`, `0` or `all` (`all` =
+not applied, the default skipped too); 1.1 reports keep `1`/`0`/`true`/`false`. Detail rows are `{id, <columns>, children: [...]}` with raw column values (typed
+values for 1.2 `{name, type}` columns). CSV columns are the listed
 columns (lookup labels instead of ids), then one `<group>: <label>` per pivot column, in the list's sort order.
 Text cells (header included) starting with tab or CR, or with `= + - @` after leading whitespace, get a `'`
 prefix; numbers are written as they are (`-500.50`). A lookup filter takes an integer when the lookup model's key is

@@ -166,6 +166,26 @@ final class ReportSpecLoader
         if (is_array($self) && in_array($self['unless_permission'] ?? 'ViewAll', ['View', 'Export'], true)) {
             $e[] = 'scope.self.unless_permission: View/Export are the report\'s own actions; use another (default ViewAll)';
         }
+        $v12 = (string) $d['version'] === '1.2';
+        $detail = $d['detail'] ?? null;
+        foreach (is_array($detail) ? ['detail.columns' => (array) $detail['columns'], 'detail.children.columns' => (array) ($detail['children']['columns'] ?? [])] : [] as $path => $items) {
+            $seen = [];
+            foreach (array_values($items) as $j => $item) {
+                if (is_array($item) && ! $v12) {
+                    $e[] = "{$path}[{$j}]: {name, label, type} items need version: 1.2";
+                }
+                $name = (string) (is_array($item) ? $item['name'] : $item);
+                if (isset($seen[$name])) {
+                    $e[] = "{$path}[{$j}]: duplicate column '{$name}'";
+                }
+                $seen[$name] = true;
+            }
+        }
+        foreach ((array) ($d['filters'] ?? []) as $i => $f) {
+            if ($v12 && $f['name'] === 'id') {
+                $e[] = "filters[{$i}].name: 'id' is reserved (filter[id] locks the report to one row)";
+            }
+        }
         if (($d['period']['type'] ?? '') === 'month' && isset($d['period']['max_days'])) {
             $e[] = 'period.max_days: only for date_range';
         }
@@ -204,6 +224,29 @@ final class ReportSpecLoader
             isset($c['formula']) => 'decimal',
             default => 'string',
         };
+    }
+
+    /**
+     * Detail column items (strings, or 1.2 {name, label, type}) -> names, plus labels/types of the object items.
+     *
+     * @param  array<mixed>  $items
+     * @return array{columns: list<string>, labels: array<string, string>, types: array<string, string>}
+     */
+    private static function detailColumns(array $items): array
+    {
+        $out = ['columns' => [], 'labels' => [], 'types' => []];
+        foreach ($items as $item) {
+            $name = (string) (is_array($item) ? $item['name'] : $item);
+            $out['columns'][] = $name;
+            if (is_array($item) && isset($item['label'])) {
+                $out['labels'][$name] = (string) $item['label'];
+            }
+            if (is_array($item)) {
+                $out['types'][$name] = (string) ($item['type'] ?? 'string');
+            }
+        }
+
+        return $out;
     }
 
     /** @param  array<string, mixed>  $d  schema- and semantically valid */
@@ -279,10 +322,10 @@ final class ReportSpecLoader
         $detail = null;
         if (isset($d['detail'])) {
             $dt = $d['detail'];
-            $children = isset($dt['children']) ? ['relation' => (string) $dt['children']['relation'], 'columns' => array_values(array_map('strval', (array) $dt['children']['columns'])),
-                'order_by' => isset($dt['children']['order_by']) ? (string) $dt['children']['order_by'] : null] : null;
+            $children = isset($dt['children']) ? ['relation' => (string) $dt['children']['relation'], 'order_by' => isset($dt['children']['order_by']) ? (string) $dt['children']['order_by'] : null]
+                + self::detailColumns((array) $dt['children']['columns']) : null;
             $detail = ['relation' => (string) $dt['relation'], 'period_column' => isset($dt['period_column']) ? (string) $dt['period_column'] : null,
-                'columns' => array_values(array_map('strval', (array) $dt['columns'])), 'order_by' => isset($dt['order_by']) ? (string) $dt['order_by'] : null, 'children' => $children];
+                'order_by' => isset($dt['order_by']) ? (string) $dt['order_by'] : null, 'children' => $children] + self::detailColumns((array) $dt['columns']);
         }
 
         $self = $d['scope']['self'] ?? null;
@@ -296,6 +339,7 @@ final class ReportSpecLoader
             filters: $filters,
             pivots: $pivots,
             detail: $detail,
+            version: (string) $d['version'] === '1.2' ? '1.2' : '1.1',
         );
 
         $table = Str::snake((string) $d['resource']);

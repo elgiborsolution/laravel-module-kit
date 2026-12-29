@@ -87,11 +87,19 @@ if ($d !== null && $d['children'] !== null) {
     $withItems[array_search($d['children']['relation'], $with, true)] = Php::str($d['children']['relation']).' => fn ($q) => $q->orderBy('.Php::str($d['children']['order_by'] ?? $c->table($cr['model'])['key']).')';
 }
 $withExpr = '['.implode(', ', $withItems).']';
-$detailRow = function (array $columns, string $var, int $indent) {
+$detailRow = function (array $columns, array $types, string $var, int $indent) {
     $pad = str_repeat(' ', $indent);
     $out = $pad."'id' => {$var}->getKey(),\n";
     foreach ($columns as $col) {
-        $out .= $pad.Php::str(ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col))." => self::raw({$var}, ".Php::str($col)."),\n";
+        $raw = "self::raw({$var}, ".Php::str($col).')';
+        $value = match ($types[$col] ?? null) {
+            null => $raw,
+            'number', 'money', 'percent' => "self::number({$raw})",
+            'date' => "self::date({$raw})",
+            'datetime' => "self::datetime({$raw})",
+            default => "self::text({$raw})",
+        };
+        $out .= $pad.Php::str(ElgiborSolution\ModuleKit\Spec\ReportSpec::detailKey($col))." => {$value},\n";
     }
 
     return $out;
@@ -173,10 +181,10 @@ class <?= $c->controller() ?> extends Controller
             ->paginate($request->perPage());
 
         return $this->withMeta(ApiResponse::paginated($page->through(fn (Model $row): array => [
-<?= $detailRow($d['columns'], '$row', 12) ?>
+<?= $detailRow($d['columns'], $d['types'], '$row', 12) ?>
 <?php if ($d['children'] !== null): ?>
             'children' => array_map(fn (Model $child): array => [
-<?= $detailRow($d['children']['columns'], '$child', 16) ?>
+<?= $detailRow($d['children']['columns'], $d['children']['types'], '$child', 16) ?>
             ], self::children($row, <?= Php::str($d['children']['relation']) ?>)),
 <?php endif; ?>
         ])), ['period' => ['start' => $period['start']->toDateString(), 'end' => $period['end']->toDateString()]]);
@@ -321,6 +329,11 @@ class <?= $c->controller() ?> extends Controller
 <?php $a = $col['aggregate']; $fn = 'with'.ucfirst((string) $a['fn']); $inner = '$q'.ReportCode::whereMap($a['where']); ?>
         $query-><?= $fn ?>([<?= Php::str($a['relation'].' as '.$col['name']) ?> => fn (Builder $q) => <?= $a['period_column'] !== null ? 'self::inPeriod('.$inner.', '.Php::str($a['period_column']).', $period)' : $inner ?>]<?= $a['column'] !== null ? ', '.Php::str($a['column']) : '' ?>);
 <?php endforeach; ?>
+<?php if ($r->v12()): ?>
+        if (($id = $request->filter('id')) !== null) {
+            $query->where(<?= $k->q($key) ?>, <?= (bool) ($c->report['source']['int'] ?? false) ? '(int) $id' : '(string) $id' ?>); // one row, inside every scope above
+        }
+<?php endif; ?>
 <?php foreach ($r->columnsWhere(fn ($col) => $col['filter']) as $col): ?>
         if (($value = $request->filter(<?= Php::str($col['name']) ?>)) !== null) {
             $query->where(<?= $k->q($col['name']) ?>, <?= match ($col['type']) { 'integer' => '(int) $value', 'boolean' => 'filter_var($value, FILTER_VALIDATE_BOOLEAN)', 'lookup' => $k->lookupInt($col) ? '(int) $value' : '(string) $value', default => '(string) $value' } ?>);
@@ -328,10 +341,18 @@ class <?= $c->controller() ?> extends Controller
 <?php endforeach; ?>
 <?php foreach ($r->filters as $f): ?>
 <?php $inner = '$q'.ReportCode::whereMap($f['where']); ?>
-<?php $fv = '$'.Illuminate\Support\Str::camel($f['name']); $apply = ($f['default'] === null ? '    ' : '').'        '.$fv.' ? $query->whereHas('.Php::str($f['relation']).', $constraint) : $query->whereDoesntHave('.Php::str($f['relation']).', $constraint);'; $constraint = ($f['default'] === null ? '    ' : '').'        $constraint = fn (Builder $q) => '.($f['period_column'] !== null ? 'self::inPeriod('.$inner.', '.Php::str($f['period_column']).', $period)' : $inner).';'; ?>
-        <?= $fv ?> = $request->flag(<?= Php::str($f['name']) ?>)<?= $f['default'] !== null ? ' ?? '.($f['default'] ? 'true' : 'false') : '' ?>; // absent: <?= $f['default'] === null ? 'no filter' : ($f['default'] ? 'only rows with one' : 'only rows without') ?>
+<?php $guarded = $f['default'] === null || $r->v12(); // 1.2: ?filter[name]=all skips a defaulted filter ?>
+<?php $fv = '$'.Illuminate\Support\Str::camel($f['name']); $apply = ($guarded ? '    ' : '').'        '.$fv.' ? $query->whereHas('.Php::str($f['relation']).', $constraint) : $query->whereDoesntHave('.Php::str($f['relation']).', $constraint);'; $constraint = ($guarded ? '    ' : '').'        $constraint = fn (Builder $q) => '.($f['period_column'] !== null ? 'self::inPeriod('.$inner.', '.Php::str($f['period_column']).', $period)' : $inner).';'; ?>
+<?php $flag = '$request->flag('.Php::str($f['name']).')'.($f['default'] !== null ? ' ?? '.($f['default'] ? 'true' : 'false') : ''); ?>
+<?php $absent = $f['default'] === null ? 'no filter' : ($f['default'] ? 'only rows with one' : 'only rows without'); ?>
+<?php if ($r->v12()): ?>
+        <?= $fv ?> = $request->filter(<?= Php::str($f['name']) ?>) === 'all' ? null : <?= $f['default'] !== null ? '('.$flag.')' : $flag ?>; // all: no filter; absent: <?= $absent ?>
 
-<?php if ($f['default'] === null): ?>
+<?php else: ?>
+        <?= $fv ?> = <?= $flag ?>; // absent: <?= $absent ?>
+
+<?php endif; ?>
+<?php if ($guarded): ?>
         if (<?= $fv ?> !== null) {
 <?= $constraint ?>
 
@@ -589,6 +610,40 @@ class <?= $c->controller() ?> extends Controller
         $number = round((float) $value, 2);
 
         return floor($number) === $number && abs($number) < PHP_INT_MAX ? (int) $number : $number;
+    }
+<?php endif; ?>
+<?php if ($h['date']): ?>
+
+    /** Detail date: YYYY-MM-DD; null for empty, zero (0000-00-00) or unparseable values (one bad row must not fail the page). */
+    private static function date(mixed $value): ?string
+    {
+        return self::moment($value)?->toDateString();
+    }
+<?php endif; ?>
+<?php if ($h['datetime']): ?>
+
+    /** Detail datetime: YYYY-MM-DD HH:MM:SS as stored (no time zone conversion; fractions and offsets dropped); null like date(). */
+    private static function datetime(mixed $value): ?string
+    {
+        return self::moment($value)?->format('Y-m-d H:i:s');
+    }
+<?php endif; ?>
+<?php if ($h['date'] || $h['datetime']): ?>
+
+    /** Y-m-d, optionally with a T/space time (fractions and offset dropped), when it is a real calendar date; else null. */
+    private static function moment(mixed $value): ?CarbonImmutable
+    {
+        if (! is_string($value) || preg_match('/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/', $value, $m) !== 1) {
+            return null;
+        }
+        $text = $m[1].' '.($m[2] ?? '00:00:00');
+        try {
+            $moment = CarbonImmutable::createFromFormat('Y-m-d H:i:s', $text);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $moment instanceof CarbonImmutable && $moment->format('Y-m-d H:i:s') === $text ? $moment : null; // 2026-02-30, 0000-00-00: null
     }
 <?php endif; ?>
 <?php if ($h['boolean']): ?>

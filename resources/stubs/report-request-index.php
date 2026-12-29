@@ -77,8 +77,11 @@ class Index<?= $b ?>Request extends FormRequest
             <?= Php::str('filter.'.$col['name']) ?> => [<?= $filterRule($col) ?>],
 <?php endforeach; ?>
 <?php foreach ($r->filters as $f): ?>
-            <?= Php::str('filter.'.$f['name']) ?> => ['nullable', 'boolean'],
+            <?= Php::str('filter.'.$f['name']) ?> => <?= $r->v12() ? "['nullable', Rule::in(['1', '0', 'all'])]" : "['nullable', 'boolean']" ?>,
 <?php endforeach; ?>
+<?php if ($r->v12()): ?>
+            'filter.id' => <?= (bool) ($c->report['source']['int'] ?? false) ? "['nullable', 'string', 'regex:/^[0-9]{1,18}$/']" : "['nullable', 'string', 'max:64']" ?>,
+<?php endif; ?>
         ];
     }
 
@@ -165,7 +168,7 @@ class Index<?= $b ?>Request extends FormRequest
         return is_array($filters) ? ($filters[$name] ?? null) : null;
     }
 
-    /** Boolean ?filter[...] (1/0/true/false), or null when absent. */
+    /** Boolean ?filter[...] (<?= $r->v12() ? '1/0' : '1/0/true/false' ?>), or null when absent. */
     public function flag(string $name): ?bool
     {
         $value = $this->filter($name);

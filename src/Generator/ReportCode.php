@@ -125,10 +125,10 @@ final class ReportCode
         return $sorts;
     }
 
-    /** @return list<string> filter names: column filters, then exists filters */
+    /** @return list<string> filter names: column filters, then exists filters (then id, 1.2) */
     public function filterNames(): array
     {
-        return array_merge(array_column($this->r()->columnsWhere(fn ($col) => $col['filter']), 'name'), array_column($this->r()->filters, 'name'));
+        return array_merge(array_column($this->r()->columnsWhere(fn ($col) => $col['filter']), 'name'), array_column($this->r()->filters, 'name'), $this->r()->v12() ? ['id'] : []);
     }
 
     /** Value of a scope condition: literal, or the request period with an offset. */
@@ -234,8 +234,17 @@ final class ReportCode
      */
     public function helpers(): array
     {
-        $h = ['integer' => false, 'number' => false, 'boolean' => false, 'text' => false, 'num' => false, 'ratio' => false, 'meanNonzero' => false];
+        $h = ['integer' => false, 'number' => false, 'boolean' => false, 'text' => false, 'num' => false, 'ratio' => false, 'meanNonzero' => false, 'date' => false, 'datetime' => false];
         $r = $this->r();
+        $detailTypes = $r->detail === null ? [] : array_merge(array_values($r->detail['types']), array_values($r->detail['children']['types'] ?? []));
+        foreach ($detailTypes as $type) {
+            match ($type) {
+                'number', 'money', 'percent' => $h['number'] = true,
+                'date' => $h['date'] = true,
+                'datetime' => $h['datetime'] = true,
+                default => $h['text'] = true,
+            };
+        }
         foreach ($r->columns as $col) {
             if ($col['source'] === 'formula') {
                 $h['num'] = true;

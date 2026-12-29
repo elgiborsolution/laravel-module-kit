@@ -8,14 +8,14 @@
   "if": { "required": ["kind"], "properties": { "kind": { "const": "report" } } },
   "then": {
     "required": ["version", "kind", "module", "resource", "model", "label", "period", "columns"],
-    "properties": { "version": { "const": 1.1, "description": "kind: report needs version: 1.1." }, "table": false, "fields": false, "number": false, "attachments": false, "workflow": false, "lifecycle": false, "on_approved": false, "notifications": false }
+    "properties": { "version": { "enum": [1.1, 1.2], "description": "kind: report needs version: 1.1 (1.2: typed detail columns, filter[id])." }, "table": false, "fields": false, "number": false, "attachments": false, "workflow": false, "lifecycle": false, "on_approved": false, "notifications": false }
   },
   "else": {
     "required": ["version", "module", "resource", "model", "table", "label", "fields"],
     "properties": { "period": false, "scope": false, "columns": false, "filters": false, "pivot": false, "detail": false }
   },
   "properties": {
-    "version": { "enum": [1, 1.1], "description": "1 (1.1 is accepted too); kind: report needs 1.1." },
+    "version": { "enum": [1, 1.1, 1.2], "description": "1 (1.1 and 1.2 are accepted too); kind: report needs 1.1 or 1.2." },
     "kind": { "enum": ["crud", "report"], "default": "crud", "description": "crud: new table + CRUD API. report: read-only report over an existing model (no migration, no model changes)." },
     "module": { "$ref": "#/$defs/studly", "description": "Permission Module segment (StudlyCase), e.g. DataSales." },
     "resource": { "$ref": "#/$defs/studly", "description": "Permission Resource segment (plural StudlyCase), e.g. Salesmen." },
@@ -271,7 +271,23 @@
         }
       }
     },
-    "detailColumn": { "type": "string", "pattern": "^([a-z][A-Za-z0-9]{0,63}\\.)?[a-z][a-z0-9_]{0,62}$", "description": "column, or relation.column (belongsTo/hasOne of the row); output key snake_case with _ (productGroup.name -> product_group_name)." },
+    "detailPath": { "type": "string", "pattern": "^([a-z][A-Za-z0-9]{0,63}\\.)?[a-z][a-z0-9_]{0,62}$", "description": "column, or relation.column (belongsTo/hasOne of the row); output key snake_case with _ (productGroup.name -> product_group_name)." },
+    "detailColumn": {
+      "description": "A detail column: \"column\" / \"relation.column\" (raw value), or (version 1.2) {name, label, type} where type formats the value: number/money/percent as JSON numbers (2 decimals), date YYYY-MM-DD, datetime YYYY-MM-DD HH:MM:SS.",
+      "anyOf": [
+        { "$ref": "#/$defs/detailPath" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": { "$ref": "#/$defs/detailPath" },
+            "label": { "$ref": "#/$defs/text" },
+            "type": { "enum": ["string", "number", "money", "percent", "date", "datetime"], "default": "string" }
+          }
+        }
+      ]
+    },
     "studly": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]{0,63}$" },
     "column": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
     "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },

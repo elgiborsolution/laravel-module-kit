@@ -44,7 +44,11 @@ class ReportSpecTest extends TestCase
         yield 'formula characters' => [fn ($d) => self::set($d, 'columns.12.formula', 'system("id")'), 'columns[12].formula'];
         yield 'formula total over untotalled column' => [fn ($d) => self::set($d, 'columns.13.total', true), "columns[13].total: 'achievement_qty' has no total"];
         yield 'total on an avg aggregate' => [fn ($d) => self::set(self::set($d, 'columns.7.aggregate.fn', 'avg'), 'columns.7.total', true), 'columns[7].total: only sum/count aggregates add up across rows (not avg)'];
-        yield 'report needs version 1.1' => [fn ($d) => self::set($d, 'version', 1), 'version: The data must match the const value'];
+        yield 'report needs version 1.1' => [fn ($d) => self::set($d, 'version', 1), 'version: The data should match one item from enum'];
+        yield 'typed detail column needs 1.2' => [fn ($d) => self::set($d, 'version', 1.1), 'detail.columns[0]: {name, label, type} items need version: 1.2'];
+        yield 'bad detail column type' => [fn ($d) => self::set($d, 'detail.columns.0.type', 'currency'), 'detail.columns[0].type: The data should match one item from enum'];
+        yield 'duplicate detail column' => [fn ($d) => self::set($d, 'detail.columns.1', 'period_start'), "detail.columns[1]: duplicate column 'period_start'"];
+        yield 'filter named id in 1.2' => [fn ($d) => self::set($d, 'filters.0.name', 'id'), "filters[0].name: 'id' is reserved"];
         yield 'total on a source column' => [fn ($d) => self::set($d, 'columns.0.total', true), 'columns[0].total: only for aggregate or formula columns'];
         yield 'two sources' => [fn ($d) => self::set($d, 'columns.7.formula', 'sum(spd_count)'), 'columns[7]: use only one of latest, aggregate, formula'];
         yield 'duplicate column' => [fn ($d) => self::set($d, 'columns.1.name', 'name'), "columns[1].name: duplicate column 'name'"];

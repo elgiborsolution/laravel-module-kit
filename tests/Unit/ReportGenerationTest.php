@@ -50,6 +50,43 @@ class ReportGenerationTest extends TestCase
         $this->assertStringNotContainsString('Gate::policy', $files['app/Providers/SummaryBkSalesmenServiceProvider.php']);
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function goldenReports(): iterable
+    {
+        yield 'summary-bk' => ['summary-bk'];
+        yield 'sales-activity' => ['sales-activity'];
+    }
+
+    /**
+     * Backward compatibility: the 1.1 report fixtures (frozen copies in tests/Fixtures/golden/specs/) generate the
+     * files kit 1.1.0 generated (tests/Fixtures/golden/<name>/). Never regenerate these to make a change pass.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('goldenReports')]
+    public function test_1_1_report_specs_generate_byte_identical_output(string $name): void
+    {
+        $fixtures = dirname(__DIR__).'/Fixtures/golden';
+        $files = $this->generate("{$fixtures}/specs/{$name}.yaml");
+        $golden = "{$fixtures}/{$name}";
+        if (getenv('MODULE_KIT_WRITE_GOLDEN') === '1') {
+            foreach ($files as $path => $contents) {
+                @mkdir(dirname("{$golden}/{$path}"), 0755, true);
+                file_put_contents("{$golden}/{$path}", $contents);
+            }
+        }
+        $expected = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($golden, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            /** @var \SplFileInfo $file */
+            $expected[substr($file->getPathname(), strlen($golden) + 1)] = (string) file_get_contents($file->getPathname());
+        }
+        ksort($expected);
+        ksort($files);
+
+        $this->assertSame(array_keys($expected), array_keys($files));
+        foreach ($expected as $path => $contents) {
+            $this->assertSame($contents, $files[$path], "{$name}: {$path} differs from 1.1.0");
+        }
+    }
+
     /** @return iterable<string, array{0: callable(array<string, mixed>): array<string, mixed>, 1: string}> */
     public static function inspectorErrors(): iterable
     {
