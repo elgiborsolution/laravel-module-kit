@@ -341,10 +341,18 @@ class <?= $c->controller() ?> extends Controller
 <?php endforeach; ?>
 <?php foreach ($r->filters as $f): ?>
 <?php $inner = '$q'.ReportCode::whereMap($f['where']); ?>
-<?php $fv = '$'.Illuminate\Support\Str::camel($f['name']); $apply = ($f['default'] === null ? '    ' : '').'        '.$fv.' ? $query->whereHas('.Php::str($f['relation']).', $constraint) : $query->whereDoesntHave('.Php::str($f['relation']).', $constraint);'; $constraint = ($f['default'] === null ? '    ' : '').'        $constraint = fn (Builder $q) => '.($f['period_column'] !== null ? 'self::inPeriod('.$inner.', '.Php::str($f['period_column']).', $period)' : $inner).';'; ?>
-        <?= $fv ?> = $request->flag(<?= Php::str($f['name']) ?>)<?= $f['default'] !== null ? ' ?? '.($f['default'] ? 'true' : 'false') : '' ?>; // absent: <?= $f['default'] === null ? 'no filter' : ($f['default'] ? 'only rows with one' : 'only rows without') ?>
+<?php $guarded = $f['default'] === null || $r->v12(); // 1.2: ?filter[name]=all skips a defaulted filter ?>
+<?php $fv = '$'.Illuminate\Support\Str::camel($f['name']); $apply = ($guarded ? '    ' : '').'        '.$fv.' ? $query->whereHas('.Php::str($f['relation']).', $constraint) : $query->whereDoesntHave('.Php::str($f['relation']).', $constraint);'; $constraint = ($guarded ? '    ' : '').'        $constraint = fn (Builder $q) => '.($f['period_column'] !== null ? 'self::inPeriod('.$inner.', '.Php::str($f['period_column']).', $period)' : $inner).';'; ?>
+<?php $flag = '$request->flag('.Php::str($f['name']).')'.($f['default'] !== null ? ' ?? '.($f['default'] ? 'true' : 'false') : ''); ?>
+<?php $absent = $f['default'] === null ? 'no filter' : ($f['default'] ? 'only rows with one' : 'only rows without'); ?>
+<?php if ($r->v12()): ?>
+        <?= $fv ?> = $request->filter(<?= Php::str($f['name']) ?>) === 'all' ? null : <?= $f['default'] !== null ? '('.$flag.')' : $flag ?>; // all: no filter; absent: <?= $absent ?>
 
-<?php if ($f['default'] === null): ?>
+<?php else: ?>
+        <?= $fv ?> = <?= $flag ?>; // absent: <?= $absent ?>
+
+<?php endif; ?>
+<?php if ($guarded): ?>
         if (<?= $fv ?> !== null) {
 <?= $constraint ?>
 
@@ -622,16 +630,20 @@ class <?= $c->controller() ?> extends Controller
 <?php endif; ?>
 <?php if ($h['date'] || $h['datetime']): ?>
 
+    /** Y-m-d, optionally with a T/space time (fractions and offset dropped), when it is a real calendar date; else null. */
     private static function moment(mixed $value): ?CarbonImmutable
     {
-        if (! is_string($value) || trim($value) === '' || str_starts_with($value, '0000-00-00')) {
+        if (! is_string($value) || preg_match('/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/', $value, $m) !== 1) {
             return null;
         }
+        $text = $m[1].' '.($m[2] ?? '00:00:00');
         try {
-            return CarbonImmutable::parse($value);
+            $moment = CarbonImmutable::createFromFormat('Y-m-d H:i:s', $text);
         } catch (\Throwable) {
             return null;
         }
+
+        return $moment instanceof CarbonImmutable && $moment->format('Y-m-d H:i:s') === $text ? $moment : null; // 2026-02-30, 0000-00-00: null
     }
 <?php endif; ?>
 <?php if ($h['boolean']): ?>

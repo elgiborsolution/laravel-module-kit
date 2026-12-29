@@ -441,6 +441,15 @@ class <?= $b ?>Test extends TestCase
         $res = $this->send($user, $this->uri($one($other->getKey())))->assertOk();
         $this->assertSame([$other->getKey()], $this->ids($res));
 <?php endif; ?>
+<?php foreach ($requiredFilters as [$f, $rel]): ?>
+        $bare = $this->row([], false); // no <?= $f['relation'] ?> row: hidden by the <?= $f['name'] ?> default
+        $this->assertSame([], $this->ids($this->send($user, $this->uri($one($bare->getKey())))->assertOk()));
+        $this->assertSame([$bare->getKey()], $this->ids($this->send($user, $this->uri(['filter' => ['id' => $bare->getKey(), <?= Php::str($f['name']) ?> => 'all']]))->assertOk())); // all: filter not applied
+        $all = $this->ids($this->send($user, $this->uri(['filter' => [<?= Php::str($f['name']) ?> => 'all'], 'per_page' => 100]))->assertOk());
+        $this->assertContains($row->getKey(), $all); // with a <?= $f['relation'] ?> row too: not "0"
+        $this->assertContains($bare->getKey(), $all);
+        $this->send($user, $this->uri(['filter' => [<?= Php::str($f['name']) ?> => 'yes']]))->assertUnprocessable();
+<?php endforeach; ?>
 <?php if ($intKey): ?>
         $this->send($user, $this->uri($one('abc')))->assertUnprocessable(); // integer key: digits only
         $this->send($user, $this->uri($one('1.5')))->assertUnprocessable();
@@ -869,12 +878,15 @@ foreach ($d['types'] as $col => $type) {
         if (DB::getDriverName() === 'sqlite') { // a <?= $type ?> column elsewhere rejects these values
 <?php endif; ?>
 <?php $pad = $text ? '        ' : '            '; ?>
-<?php foreach (['31/12/2026', $type === 'date' ? '0000-00-00' : '0000-00-00 00:00:00'] as $bi => $badValue): ?>
-<?= $pad ?>$bad<?= $bi ?> = <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?><?= $d['period_column'] !== null ? ', '.Php::str($d['period_column']).' => '.$inDate : '' ?>, <?= Php::str($col) ?> => <?= Php::str($badValue) ?>]);
-<?php endforeach; ?>
+<?php $badValues = $type === 'date' ? ['31/12/2026', '0000-00-00', 'Friday', 'next week', '2026-02-30'] : ['31/12/2026', '0000-00-00 00:00:00', 'Friday 10:00', 'next week', '2026-02-30 10:00:00']; ?>
+<?= $pad ?>$bad = [];
+<?= $pad ?>foreach (<?= Php::arr($badValues) ?> as $value) {
+<?= $pad ?>    $bad[] = <?= ReportCode::short($dr['model']) ?>::factory()->create([<?= $fk($dr) ?><?= $d['period_column'] !== null ? ', '.Php::str($d['period_column']).' => '.$inDate : '' ?>, <?= Php::str($col) ?> => $value]);
+<?= $pad ?>}
 <?= $pad ?>$rows = array_column((array) $this->send($user, $this->uri(['per_page' => 100], '/'.$row->getKey().'/detail'))->assertOk()->json('data'), null, 'id');
-<?= $pad ?>$this->assertNull($rows[$bad0->getKey()][<?= Php::str(ReportSpec::detailKey($col)) ?>]);
-<?= $pad ?>$this->assertNull($rows[$bad1->getKey()][<?= Php::str(ReportSpec::detailKey($col)) ?>]);
+<?= $pad ?>foreach ($bad as $model) {
+<?= $pad ?>    $this->assertNull($rows[$model->getKey()][<?= Php::str(ReportSpec::detailKey($col)) ?>], (string) $model->getAttribute(<?= Php::str($col) ?>));
+<?= $pad ?>}
 <?php if (! $text): ?>
         }
 <?php endif; ?>

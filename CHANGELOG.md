@@ -9,7 +9,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - `kind: report`, `version: 1.2`: `detail.columns[]` and `detail.children.columns[]` items may be
   `{name, label?, type?}` (type `string|number|money|percent|date|datetime`). Typed numeric detail values are JSON
   numbers rounded to 2 places, dates `YYYY-MM-DD`, datetimes `YYYY-MM-DD HH:MM:SS` (fractions/offsets dropped);
-  empty, zero or unparseable dates are `null` instead of failing the page. String items are unchanged.
+  only real `YYYY-MM-DD[ HH:MM:SS]` values are read (strict, no relative dates); anything else is `null` instead of
+  failing the page. String items are unchanged.
+- `version: 1.2` reports: exists filters accept `1`, `0` or `all` (`all` = not applied, skipping a `default`), so
+  an embedded `filter[id]` report can show its row regardless of e.g. `has_spd`.
 - `version: 1.2` reports: `filter[id]=<id>` on the list, totals and export locks the report to one row. It is
   ANDed with every scope (tenant, `scope.where`, `scope.self`): an id outside them gives an empty list. Integer
   keys take digits only (else 422). Documented in the OpenAPI fragment; generated tests cover own row, another

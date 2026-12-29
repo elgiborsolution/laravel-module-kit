@@ -186,7 +186,8 @@ final class OpenApi
                 'description' => 'Lock the report to one row (list, totals, export). ANDed with every scope: an id outside it gives an empty list.'];
         }
         foreach ($r->filters as $f) {
-            $query[] = ['name' => "filter[{$f['name']}]", 'in' => 'query', 'schema' => ['type' => 'boolean', 'description' => "{$f['label']}: 1 = with a {$f['relation']} row, 0 = without".($f['default'] !== null ? '; default '.($f['default'] ? '1' : '0') : '')]];
+            $query[] = ['name' => "filter[{$f['name']}]", 'in' => 'query', 'schema' => ($r->v12() ? ['type' => 'string', 'enum' => ['1', '0', 'all']] : ['type' => 'boolean'])
+                + ['description' => "{$f['label']}: 1 = with a {$f['relation']} row, 0 = without".($r->v12() ? ', all = not applied' : '').($f['default'] !== null ? '; default '.($f['default'] ? '1' : '0') : '')]];
         }
 
         $paths = [$base => ['get' => $op("{$s->plural} report", 'View', [
